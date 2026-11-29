@@ -3,6 +3,9 @@ package pl.mobps.blindtimer
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.os.Handler
+import android.os.Looper
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -53,9 +56,28 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("blindtimer", MODE_PRIVATE) }
     private var editMode = false
     private var targetMs = 1000L
-    private var tolMs = 10L
+    private var tolCs = 1L
     private var songUri: String? = null
     private var songName: String? = null
+    private var safeMode = false
+    private var animOn = true
+    private lateinit var swSafe: Switch
+    private lateinit var swAnim: Switch
+    private lateinit var fxLayer: FrameLayout
+    private lateinit var fxText: TextView
+    private lateinit var fxCross: TextView
+    private val fxHandler = Handler(Looper.getMainLooper())
+    private var fxRunning = false
+    private var buzzer: MediaPlayer? = null
+    private class MathFrame(val text: String, val bg: Int, val fg: Int, val size: Float, val ms: Long)
+    private val mathFrames by lazy {
+        resources.openRawResource(R.raw.math_frames).bufferedReader(Charsets.UTF_8).readLines().mapNotNull { ln ->
+            val p = ln.split('\t')
+            if (p.size < 5) null else try {
+                MathFrame(p[0], Color.parseColor(p[1]), Color.parseColor(p[2]), p[3].toFloat(), p[4].toLong())
+            } catch (_: Exception) { null }
+        }
+    }
 
     private var player: MediaPlayer? = null
     private var playerReady = false
@@ -193,6 +215,26 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
 
+        fxLayer = FrameLayout(this).apply {
+            visibility = View.GONE
+            isClickable = true
+            setOnClickListener { stopFx(); stopSong() }
+        }
+        fxText = TextView(this).apply {
+            gravity = Gravity.CENTER
+            typeface = Typeface.SERIF
+        }
+        fxCross = TextView(this).apply {
+            text = "✖"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 120f)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        fxLayer.addView(fxText, FrameLayout.LayoutParams(-1, -1))
+        fxLayer.addView(fxCross, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(fxLayer, FrameLayout.LayoutParams(-1, -1))
+
         val splash = buildSplash()
         frame.addView(splash, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -212,9 +254,11 @@ class MainActivity : Activity() {
     private fun loadPrefs() {
         editMode = prefs.getBoolean("edit_mode", false)
         targetMs = prefs.getLong("target_ms", 1000L)
-        tolMs = prefs.getLong("tol_ms", 10L)
+        tolCs = prefs.getLong("tol_cs", 1L)
         songUri = prefs.getString("song_uri", null)
         songName = prefs.getString("song_name", null)
+        safeMode = prefs.getBoolean("safe_mode", false)
+        animOn = prefs.getBoolean("anim_on", true)
     }
 
     private fun pill(label: String, fill: Int, textColor: Int): TextView =
@@ -278,6 +322,17 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         }
+        swSafe = Switch(this).apply {
+            text = "Tryb safe (czasu w ogóle nie widać, bez animacji π)"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        }
+        swAnim = Switch(this).apply {
+            text = "Animacje (π i błąd)"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        }
+        for (sw in listOf(swEdit, swSafe, swAnim)) colorSwitch(sw)
         val desc = fieldLabel("Wpisz czas. Jeśli trafisz w niego z tolerancją, zagra piosenka.")
         etTarget = input("1.00", true)
         etTol = input("10", false)
@@ -298,9 +353,11 @@ class MainActivity : Activity() {
         card.addView(title, lp(0))
         card.addView(swEdit, lp(16))
         card.addView(desc, lp(6))
+        card.addView(swSafe, lp(16))
+        card.addView(swAnim, lp(10))
         card.addView(fieldLabel("Docelowy czas (sekundy)"), lp(16))
         card.addView(etTarget, lp(6))
-        card.addView(fieldLabel("Tolerancja (milisekundy, 10 = od 0.99 do 1.01)"), lp(14))
+        card.addView(fieldLabel("Tolerancja w setnych sekundy (1 = od 0.99 do 1.01, 0 = tylko dokładnie)"), lp(14))
         card.addView(etTol, lp(6))
         card.addView(songLabel, lp(18))
         card.addView(pick, lp(8))
@@ -336,10 +393,18 @@ class MainActivity : Activity() {
 
     private fun showSettings() {
         swEdit.isChecked = editMode
-        etTarget.setText(String.format(Locale.US, "%.3f", targetMs / 1000.0))
-        etTol.setText(tolMs.toString())
+        swSafe.isChecked = safeMode
+        swAnim.isChecked = animOn
+        etTarget.setText(String.format(Locale.US, "%.2f", targetMs / 1000.0))
+        etTol.setText(tolCs.toString())
         songLabel.text = "Piosenka: " + (songName ?: "Math edit (domyślna)")
         settingsPanel.visibility = View.VISIBLE
+    }
+
+    private fun colorSwitch(sw: Switch) {
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        sw.thumbTintList = ColorStateList(states, intArrayOf(green, Color.parseColor("#9A9AA8")))
+        sw.trackTintList = ColorStateList(states, intArrayOf(Color.parseColor("#1F8F6A"), Color.parseColor("#3A3A46")))
     }
 
     private fun hideKeyboard() {
@@ -353,14 +418,18 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Wpisz poprawny czas, np. 1.00", Toast.LENGTH_SHORT).show()
             return false
         }
-        val tol = etTol.text.toString().trim().toLongOrNull() ?: 10L
-        targetMs = (sec * 1000.0).roundToLong()
-        tolMs = tol.coerceIn(0L, 1000L)
+        val tol = etTol.text.toString().trim().toLongOrNull() ?: 1L
+        targetMs = (sec * 100.0).roundToLong() * 10L
+        tolCs = tol.coerceIn(0L, 100L)
         editMode = swEdit.isChecked
+        safeMode = swSafe.isChecked
+        animOn = swAnim.isChecked
         prefs.edit()
             .putBoolean("edit_mode", editMode)
+            .putBoolean("safe_mode", safeMode)
+            .putBoolean("anim_on", animOn)
             .putLong("target_ms", targetMs)
-            .putLong("tol_ms", tolMs)
+            .putLong("tol_cs", tolCs)
             .apply()
         if (editMode && player == null) preparePlayer()
         if (close) {
@@ -493,11 +562,75 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         stopSong()
+        stopFx()
     }
 
     override fun onDestroy() {
         releasePlayer()
         super.onDestroy()
+    }
+
+    private fun playBuzzer() {
+        try {
+            buzzer?.release()
+            val mp = MediaPlayer.create(this, R.raw.fail_buzzer) ?: return
+            mp.setOnCompletionListener { it.release(); if (buzzer === it) buzzer = null }
+            buzzer = mp
+            mp.start()
+        } catch (_: Exception) {}
+    }
+
+    private fun startMathFx() {
+        stopFx()
+        fxRunning = true
+        fxLayer.visibility = View.VISIBLE
+        fxCross.visibility = View.GONE
+        fxText.visibility = View.VISIBLE
+        val frames = mathFrames
+        if (frames.isEmpty()) { stopFx(); return }
+        var i = 0
+        val tick = object : Runnable {
+            override fun run() {
+                if (!fxRunning) return
+                if (i >= frames.size) { stopFx(); return }
+                val f = frames[i++]
+                fxLayer.setBackgroundColor(f.bg)
+                fxText.setTextColor(f.fg)
+                fxText.text = f.text
+                fxText.setTextSize(TypedValue.COMPLEX_UNIT_SP, f.size * 1.1f)
+                fxText.translationX = (Math.random() - 0.5).toFloat() * dp(8)
+                fxHandler.postDelayed(this, f.ms)
+            }
+        }
+        fxHandler.post(tick)
+    }
+
+    private fun startFailFx() {
+        stopFx()
+        fxRunning = true
+        fxText.visibility = View.GONE
+        fxCross.visibility = View.VISIBLE
+        fxLayer.setBackgroundColor(Color.parseColor("#66FF1744"))
+        fxLayer.alpha = 1f
+        fxLayer.visibility = View.VISIBLE
+        fxCross.scaleX = 0.2f; fxCross.scaleY = 0.2f
+        fxCross.animate().scaleX(1f).scaleY(1f).setDuration(450)
+            .setInterpolator(OvershootInterpolator(3f)).start()
+        fxLayer.animate().alpha(0f).setStartDelay(600).setDuration(900)
+            .withEndAction { stopFx() }.start()
+        result.animate().cancel()
+        result.translationX = 0f
+        ObjectAnimator.ofFloat(result, "translationX", 0f, -dp(18).toFloat(), dp(18).toFloat(),
+            -dp(18).toFloat(), dp(18).toFloat(), 0f).setDuration(500).start()
+    }
+
+    private fun stopFx() {
+        fxRunning = false
+        fxHandler.removeCallbacksAndMessages(null)
+        fxLayer.animate().cancel()
+        fxCross.animate().cancel()
+        fxLayer.visibility = View.GONE
+        fxLayer.alpha = 1f
     }
 
     private lateinit var splashLogo: ImageView
@@ -643,6 +776,7 @@ class MainActivity : Activity() {
         when (state) {
             STATE_ZERO -> {
                 stopSong()
+                stopFx()
                 startTime = SystemClock.elapsedRealtime()
                 state = STATE_RUNNING
                 renderRunning()
@@ -653,18 +787,33 @@ class MainActivity : Activity() {
                     lastStoppedTap = 0L
                     state = STATE_ZERO
                     stopSong()
+                    stopFx()
                     renderIdle(first = false)
                 } else {
                     stoppedElapsed = now - startTime
                     state = STATE_STOPPED
                     lastStoppedTap = 0L
                     renderStopped(stoppedElapsed)
-                    if (editMode && abs(stoppedElapsed - targetMs) <= tolMs) playSong()
+                    if (editMode) {
+                        if (abs(toCs(stoppedElapsed) - targetCs()) <= tolCs) {
+                            playSong()
+                            if (animOn && !safeMode) startMathFx()
+                        } else {
+                            playBuzzer()
+                            if (animOn && !safeMode) startFailFx()
+                        }
+                    }
                 }
             }
             else -> {
                 val now = SystemClock.elapsedRealtime()
                 stopSong()
+                stopFx()
+                if (safeMode) {
+                    state = STATE_ZERO
+                    renderIdle(first = false)
+                    return
+                }
                 startTime = now - stoppedElapsed
                 lastStoppedTap = now
                 state = STATE_RUNNING
@@ -683,9 +832,9 @@ class MainActivity : Activity() {
         button.background = circle(green)
         status.text = "BLIND TIMER"
         status.setTextColor(grey)
-        result.text = if (editMode) "0.000 s" else "0.00 s"
-        val base = if (first) "Naciśnij START, a potem zatrzymaj we właściwym momencie.\nCzasu nie zobaczysz do końca." else "Naciśnij START, liczba zniknie"
-        hint.text = if (editMode) "EDIT MODE: cel ${formatSec(targetMs)} (±$tolMs ms)\n$base" else base
+        result.text = if (safeMode) "???" else "0.00 s"
+        val base = if (safeMode) "TRYB SAFE: czasu nie zobaczysz wcale.\nNaciśnij START." else if (first) "Naciśnij START, a potem zatrzymaj we właściwym momencie.\nCzasu nie zobaczysz do końca." else "Naciśnij START, liczba zniknie"
+        hint.text = if (editMode) "EDIT MODE: cel ${formatSec(targetMs)} (±${tolText()})\n$base" else base
     }
 
     private fun renderRunning() {
@@ -694,21 +843,27 @@ class MainActivity : Activity() {
         status.text = "LICZYSZ…"
         status.setTextColor(grey)
         result.text = ""
-        hint.text = if (editMode) "EDIT MODE: cel ${formatSec(targetMs)} (±$tolMs ms)\nCzas jest ukryty" else "Czas jest ukryty"
+        hint.text = if (editMode) "EDIT MODE: cel ${formatSec(targetMs)} (±${tolText()})\nCzas jest ukryty" else "Czas jest ukryty"
     }
 
     private fun renderStopped(ms: Long) {
         button.text = "RESET"
         button.background = circle(Color.parseColor("#FFC24D"))
-        result.text = format(ms)
-        val base = "1 klik: czas znika i liczy dalej\n2 szybkie kliki: wyzeruj do 0"
-        if (editMode) {
-            val diff = ms - targetMs
-            val hit = abs(diff) <= tolMs
+        result.text = if (safeMode) "???" else format(ms)
+        val base = if (safeMode) "TRYB SAFE: czasu nie widać.\nRESET: nowa runda" else
+            "1 klik: czas znika i liczy dalej\n2 szybkie kliki: wyzeruj do 0"
+        if (editMode && safeMode) {
+            val hit = abs(toCs(ms) - targetCs()) <= tolCs
+            status.text = if (hit) "TRAFIONE!" else "PUDŁO"
+            status.setTextColor(if (hit) green else red)
+            hint.text = "Cel: ${formatSec(targetMs)}\n$base"
+        } else if (editMode) {
+            val diffCs = toCs(ms) - targetCs()
+            val hit = abs(diffCs) <= tolCs
             status.text = if (hit) "TRAFIONE!" else "TWÓJ CZAS"
             status.setTextColor(if (hit) green else grey)
-            val sign = if (diff > 0) "+" else ""
-            hint.text = "Cel: ${formatSec(targetMs)} | różnica: $sign$diff ms\n$base"
+            val diffText = String.format(Locale.US, "%+.2f s", diffCs / 100.0)
+            hint.text = "Cel: ${formatSec(targetMs)} | różnica: $diffText\n$base"
         } else {
             status.text = "TWÓJ CZAS"
             status.setTextColor(grey)
@@ -717,21 +872,16 @@ class MainActivity : Activity() {
     }
 
     private fun formatSec(ms: Long): String =
-        String.format(Locale.US, "%d.%03d s", ms / 1000, ms % 1000)
+        String.format(Locale.US, "%.2f s", ms / 1000.0)
+
+    private fun toCs(ms: Long): Long = (ms / 10.0).roundToLong()
+
+    private fun targetCs(): Long = toCs(targetMs)
+
+    private fun tolText(): String = String.format(Locale.US, "%.2f s", tolCs / 100.0)
 
     private fun format(ms: Long): String {
-        if (editMode) {
-            val msPart = (ms % 1000).toInt()
-            val totalSec = (ms / 1000).toInt()
-            val sec = totalSec % 60
-            val min = totalSec / 60
-            return if (min > 0) {
-                String.format(Locale.US, "%d:%02d.%03d", min, sec, msPart)
-            } else {
-                String.format(Locale.US, "%d.%03d s", sec, msPart)
-            }
-        }
-        val totalCs = ms / 10
+        val totalCs = toCs(ms)
         val cs = (totalCs % 100).toInt()
         val totalSec = (totalCs / 100).toInt()
         val sec = totalSec % 60
