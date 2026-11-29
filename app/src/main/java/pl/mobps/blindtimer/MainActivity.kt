@@ -323,7 +323,7 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         }
         swSafe = Switch(this).apply {
-            text = "Tryb safe (czasu w ogóle nie widać, bez animacji π)"
+            text = "Tryb safe (docelowy czas = limit, czas widać dopiero po przekroczeniu, bez animacji π)"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         }
@@ -794,26 +794,24 @@ class MainActivity : Activity() {
                     state = STATE_STOPPED
                     lastStoppedTap = 0L
                     renderStopped(stoppedElapsed)
-                    if (editMode) {
-                        if (abs(toCs(stoppedElapsed) - targetCs()) <= tolCs) {
-                            playSong()
-                            if (animOn && !safeMode) startMathFx()
-                        } else {
-                            playBuzzer()
-                            if (animOn && !safeMode) startFailFx()
-                        }
+                    if (isOver(stoppedElapsed)) {
+                        playBuzzer()
+                        if (animOn) startFailFx()
+                    } else if (editMode && abs(toCs(stoppedElapsed) - targetCs()) <= tolCs) {
+                        playSong()
+                        if (animOn && !safeMode) startMathFx()
                     }
                 }
             }
             else -> {
                 val now = SystemClock.elapsedRealtime()
                 stopSong()
-                stopFx()
-                if (safeMode) {
+                if (isOver(stoppedElapsed)) {
                     state = STATE_ZERO
                     renderIdle(first = false)
                     return
                 }
+                stopFx()
                 startTime = now - stoppedElapsed
                 lastStoppedTap = now
                 state = STATE_RUNNING
@@ -832,9 +830,10 @@ class MainActivity : Activity() {
         button.background = circle(green)
         status.text = "BLIND TIMER"
         status.setTextColor(grey)
-        result.text = if (safeMode) "???" else "0.00 s"
-        val base = if (safeMode) "TRYB SAFE: czasu nie zobaczysz wcale.\nNaciśnij START." else if (first) "Naciśnij START, a potem zatrzymaj we właściwym momencie.\nCzasu nie zobaczysz do końca." else "Naciśnij START, liczba zniknie"
-        hint.text = if (editMode) "EDIT MODE: cel ${formatSec(targetMs)} (±${tolText()})\n$base" else base
+        result.text = "0.00 s"
+        val base = if (first) "Naciśnij START, a potem zatrzymaj we właściwym momencie.\nCzasu nie zobaczysz do końca." else "Naciśnij START, liczba zniknie"
+        val h0 = if (editMode) "EDIT MODE: cel ${formatSec(targetMs)} (±${tolText()})\n$base" else base
+        hint.text = if (safeMode) "SAFE MODE: nie przekraczaj ${formatSec(targetMs)}\n$h0" else h0
     }
 
     private fun renderRunning() {
@@ -843,20 +842,24 @@ class MainActivity : Activity() {
         status.text = "LICZYSZ…"
         status.setTextColor(grey)
         result.text = ""
-        hint.text = if (editMode) "EDIT MODE: cel ${formatSec(targetMs)} (±${tolText()})\nCzas jest ukryty" else "Czas jest ukryty"
+        val h1 = if (editMode) "EDIT MODE: cel ${formatSec(targetMs)} (±${tolText()})\nCzas jest ukryty" else "Czas jest ukryty"
+        hint.text = if (safeMode) "SAFE MODE: nie przekraczaj ${formatSec(targetMs)}\n$h1" else h1
     }
 
     private fun renderStopped(ms: Long) {
         button.text = "RESET"
         button.background = circle(Color.parseColor("#FFC24D"))
-        result.text = if (safeMode) "???" else format(ms)
-        val base = if (safeMode) "TRYB SAFE: czasu nie widać.\nRESET: nowa runda" else
-            "1 klik: czas znika i liczy dalej\n2 szybkie kliki: wyzeruj do 0"
-        if (editMode && safeMode) {
-            val hit = abs(toCs(ms) - targetCs()) <= tolCs
-            status.text = if (hit) "TRAFIONE!" else "PUDŁO"
-            status.setTextColor(if (hit) green else red)
-            hint.text = "Cel: ${formatSec(targetMs)}\n$base"
+        val base = "1 klik: czas znika i liczy dalej\n2 szybkie kliki: wyzeruj do 0"
+        if (safeMode) {
+            val over = isOver(ms)
+            val over_cs = (toCs(ms) - targetCs()) / 100.0
+            result.text = if (over) format(ms) else "???"
+            status.text = if (over) "PRZEKROCZONO!" else "BEZPIECZNIE"
+            status.setTextColor(if (over) red else green)
+            if (over) button.text = "KONIEC"
+            hint.text = "Limit: ${formatSec(targetMs)}" +
+                (if (over) String.format(Locale.US, " | przekroczono o %.2f s\nDotknij KONIEC, aby zagrać od nowa", over_cs)
+                 else "\n1 klik: czas znika i liczy dalej\n2 szybkie kliki: wyzeruj do 0")
         } else if (editMode) {
             val diffCs = toCs(ms) - targetCs()
             val hit = abs(diffCs) <= tolCs
@@ -873,6 +876,8 @@ class MainActivity : Activity() {
 
     private fun formatSec(ms: Long): String =
         String.format(Locale.US, "%.2f s", ms / 1000.0)
+
+    private fun isOver(ms: Long): Boolean = safeMode && toCs(ms) > targetCs()
 
     private fun toCs(ms: Long): Long = (ms / 10.0).roundToLong()
 
