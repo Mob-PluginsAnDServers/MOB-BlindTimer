@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>MOB-BlindTimer</AssemblyName>
+    <RootNamespace>Mob.BlindTimer</RootNamespace>
+    <ApplicationIcon>assets\icon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>x64</PlatformTarget>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <Version>2.0.0</Version>
+    <Company>MOB</Company>
+    <Product>MOB Blind Timer</Product>
+    <AssemblyTitle>MOB Blind Timer</AssemblyTitle>
+    <Copyright>by BenioYouTube</Copyright>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Shots)'=='true'">
+    <DefineConstants>$(DefineConstants);SHOTS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="assets\*.png;assets\*.wav;assets\icon.ico;assets\fonts\*.ttf;assets\fonts\*.txt" />
+  </ItemGroup>
+</Project>

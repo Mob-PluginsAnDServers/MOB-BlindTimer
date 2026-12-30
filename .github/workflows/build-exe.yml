@@ -1,43 +1,50 @@
 name: Build EXE
-
 on:
   push:
     branches: [ desktop ]
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install
-        run: pip install -r desktop/requirements.txt
-      - name: Build app (onedir)
+      - name: Build release and test variant
         shell: bash
         run: |
           cd desktop
-          pyinstaller --onedir --windowed --noupx --name MOB-BlindTimer --icon assets/icon.ico --add-data "assets;assets" blind_timer.py
-      - name: Installer
+          dotnet build -c Release -o out/rel 2>&1 | tail -15
+          test -f out/rel/MOB-BlindTimer.exe
+          rm -rf obj
+          dotnet build -c Release -p:Shots=true -o out/test 2>&1 | tail -5
+          test -f out/test/MOB-BlindTimer.exe
+      - name: Test on real Windows
         shell: pwsh
         run: |
-          choco install innosetup -y --no-progress
           cd desktop
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
-      - name: Publish to exe branch
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $p = Start-Process out/test/MOB-BlindTimer.exe -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); "TIMEOUT" | Add-Content shots/log.txt }
+          Remove-Item "$env:APPDATA/MOB-BlindTimer" -Recurse -Force -ErrorAction SilentlyContinue
+          $r = Start-Process out/rel/MOB-BlindTimer.exe -PassThru
+          Start-Sleep 7
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$pwd/shots/desktop.png")
+          "wydanie dziala: $(-not $r.HasExited)" | Add-Content shots/log.txt
+          if (-not $r.HasExited) { $r.CloseMainWindow() | Out-Null; $r.WaitForExit(5000) | Out-Null }
+          Get-Content shots/log.txt
+          dir out/rel
+      - name: Publish
+        if: always()
         shell: bash
         run: |
-          mkdir -p /tmp/exeout && cp desktop/installer_out/MOB-BlindTimer-Setup.exe /tmp/exeout/
-          cd /tmp/exeout
-          git init -q -b exe
-          git config user.name "MOB"
-          git config user.email "mob@mobps.pl"
-          git add MOB-BlindTimer-Setup.exe
-          git commit -q -m "Installer build ${GITHUB_SHA}"
-          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
-          git push -f origin exe
+          mkdir -p /tmp/o && cp desktop/out/rel/MOB-BlindTimer.exe /tmp/o/ ; cp -r desktop/shots /tmp/o/ || true
+          cd /tmp/o && git init -q -b exe && git config user.name MOB && git config user.email mob@mobps.pl
+          git add -A && git commit -q -m "EXE build ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" exe
