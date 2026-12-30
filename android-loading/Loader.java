@@ -153,12 +153,12 @@ public final class Loader extends FrameLayout implements TextureView.SurfaceText
 
         protected void onDraw(Canvas c) {
             long now = SystemClock.uptimeMillis(); float dt = Math.min(.05f, (now - lastTick) / 1000f); lastTick = now;
-            if (created < 0) created = now; if (t0 < 0 && now - created > FILM_WAIT) noVideo(); sync(now);       // dekoder nie ruszył: ładujemy bez filmu
+            if (created < 0) created = now; if (t0 < 0 && now - created > FILM_WAIT) noVideo(); if (now - created < 9000) sync(now);       // dekoder nie ruszył: ładujemy bez filmu
             pollSong(); float t = time(); int n = Math.min(TASKS, done); boolean ready = n >= TASKS;
             // pasek: nigdy przed prawdziwym postępem zadań
             float goal = Math.min(ss(BAR_A, BAR_B, t) * .45f + cl((t - BAR_A) / (BAR_B - BAR_A)) * .55f, n / (float) TASKS); if (!ready) goal = Math.min(goal, .99f);
             if (goal > shown) shown = goal;
-            if (!leaving && ((ready && (t > BAR_B + .38f || skip)) || t > HARD_LIMIT)) leave();
+            if (!leaving && ((ready && (t > BAR_B + .38f || skip)) || t > HARD_LIMIT || (ready && now - created > 12000))) leave();
             if (t > UI_IN) draw(c, t, dt, ready);
             else if (t > 1.1f) { font(12.5f * s, false); tp.setTextAlign(Paint.Align.CENTER); tp.setColor(al(-1, .42f * ss(1.1f, 1.8f, t) * (1 - ss(2.3f, 2.6f, t)))); c.drawText("Dotknij, aby pominąć", getWidth() / 2f, getHeight() - insB - 34 * s, tp); }
             postInvalidateOnAnimation();
