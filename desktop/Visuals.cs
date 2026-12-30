@@ -133,11 +133,11 @@ namespace Mob.BlindTimer
                         if (dn != null) b.Add(dn, (w - dn.W * k) / 2, a.D + 0.12 + dn.A * k, k);
                         b.W += 0.17; r.Next(b); continue;
                     }
-                    double x = r.W + a.W; r.Next(a); double end = r.W;
+                    double x = r.W + a.W; r.Next(a);
                     bool integral = a.A > 1.2;
-                    if (dn != null) { r.Add(dn, integral ? x - 0.42 : x, integral ? a.D - 0.05 : Math.Max(0.17, a.D > 0.5 ? a.D - 0.1 : 0.17), k); end = r.W; }
+                    if (dn != null) { r.Add(dn, integral ? x - 0.44 : x, integral ? a.D + 0.02 : Math.Max(0.17, a.D > 0.5 ? a.D - 0.1 : 0.17), k); }
                     if (up != null) r.Add(up, x + 0.03, integral ? -a.A + up.A * k * 0.75 : -Math.Max(0.41, a.A - 0.32), k);
-                    if (up != null || dn != null) r.W += integral ? 0.17 : 0.05;
+                    if (up != null || dn != null) r.W += integral ? 0.12 : 0.05;
                 }
                 return r;
             }
@@ -156,7 +156,7 @@ namespace Mob.BlindTimer
                         case "text": return Glyph(Raw(), Main);
                         case "sin": case "cos": case "tan": case "Re":
                             { var b = Glyph(w, Main); if (i < s.Length && s[i] == ' ') { int j = i; while (j < s.Length && s[j] == ' ') j++; if (j < s.Length && s[j] != '(') b.W += 0.17; } return b; }
-                        case "int": { var g = Glyph("∫", Big); return Center(g); }
+                        case "int": { var b = Center(Glyph("∫", Big)); b.W += 0.44; return b; }
                         case "sum": { limits = true; return Center(Glyph("∑", Big)); }
                         case "frac":
                             {

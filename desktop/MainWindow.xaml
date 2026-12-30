@@ -7,8 +7,9 @@
   <Grid x:Name="Root" ClipToBounds="True" Background="{StaticResource Bg}">
 
     <!-- Ekran główny: projekt 460x800, skalowany wektorowo do okna -->
-    <Grid x:Name="Main" Width="460" Height="800" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <Grid x:Name="Main" RenderTransformOrigin="0.5,0.5" Width="460" Height="800" HorizontalAlignment="Center" VerticalAlignment="Center">
       <Grid.LayoutTransform><ScaleTransform x:Name="MainScale"/></Grid.LayoutTransform>
+      <Grid.RenderTransform><ScaleTransform x:Name="MainIn"/></Grid.RenderTransform>
       <l:TrackedText x:Name="Status" Text="BLIND TIMER" Size="17" Tracking="4.2" Color="#9A9AAA" VerticalAlignment="Top" Margin="0,128,0,0" HorizontalAlignment="Center"/>
       <TextBlock x:Name="Result" FontSize="76" FontWeight="Bold" Foreground="{StaticResource Green}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,150,0,0" Typography.NumeralAlignment="Tabular">
         <TextBlock.RenderTransform><TranslateTransform x:Name="ResultShake"/></TextBlock.RenderTransform>
@@ -21,7 +22,7 @@
         <TextBlock x:Name="BtnText" FontSize="46" FontWeight="Bold" Foreground="{StaticResource Bg}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,4" IsHitTestVisible="False"/>
       </Grid>
       <Button x:Name="ResetBtn" Style="{StaticResource Pill}" Content="RESET" Width="170" Height="46" FontSize="16" Background="#1E1E2A" Foreground="#FFC24D" VerticalAlignment="Top" Margin="0,542,0,0"/>
-      <TextBlock x:Name="Hint" FontSize="15" LineHeight="22" Foreground="{StaticResource Grey}" TextAlignment="Center" TextWrapping="Wrap" VerticalAlignment="Top" Margin="10,606,10,0"/>
+      <StackPanel x:Name="Hint" VerticalAlignment="Top" Margin="6,606,6,0"/>
       <l:TrackedText Text="by BenioYouTube" Size="13" Tracking="1.3" Color="#6F7CFF" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,16"/>
       <Border x:Name="Square" Width="116" Height="116" VerticalAlignment="Top" Margin="0,4,0,0" Visibility="Collapsed" Background="Black" Cursor="Hand" ClipToBounds="True">
         <l:MathView x:Name="SquareMath" Margin="6"/>
@@ -31,7 +32,7 @@
     <Button x:Name="Gear" Style="{StaticResource Pill}" Background="Transparent" Foreground="{StaticResource Grey}" Width="46" Height="46"
             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" ToolTip="Ustawienia">
       <Button.LayoutTransform><ScaleTransform x:Name="GearScale"/></Button.LayoutTransform>
-      <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="23"/>
+      <Path Width="24" Height="24" Fill="{StaticResource Grey}" Stroke="{StaticResource Grey}" StrokeThickness="1" StrokeLineJoin="Round" Stretch="Uniform" Data="F0 M9.61,4.26 L10.14,1.16 L13.86,1.16 L14.39,4.26 L15.78,4.84 L18.35,3.02 L20.98,5.65 L19.16,8.22 L19.74,9.61 L22.84,10.14 L22.84,13.86 L19.74,14.39 L19.16,15.78 L20.98,18.35 L18.35,20.98 L15.78,19.16 L14.39,19.74 L13.86,22.84 L10.14,22.84 L9.61,19.74 L8.22,19.16 L5.65,20.98 L3.02,18.35 L4.84,15.78 L4.26,14.39 L1.16,13.86 L1.16,10.14 L4.26,9.61 L4.84,8.22 L3.02,5.65 L5.65,3.02 L8.22,4.84 Z M12,8.2 A3.8,3.8 0 1 0 12,15.8 A3.8,3.8 0 1 0 12,8.2 Z"/>
     </Button>
 
     <!-- Pudło -->
@@ -95,20 +96,5 @@
       </ScrollViewer>
     </Grid>
 
-    <!-- Ekran startowy -->
-    <Grid x:Name="Splash" Background="{StaticResource Bg}" RenderTransformOrigin="0.5,0.5">
-      <Grid.RenderTransform><ScaleTransform x:Name="SplashOut"/></Grid.RenderTransform>
-      <StackPanel Width="460" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <StackPanel.LayoutTransform><ScaleTransform x:Name="SplashScale"/></StackPanel.LayoutTransform>
-        <Image x:Name="SLogo" Source="assets/logo.png" Width="220" Height="220" RenderTransformOrigin="0.5,0.5" Opacity="0"><Image.RenderTransform><ScaleTransform/></Image.RenderTransform></Image>
-        <l:TrackedText x:Name="STitle" Text="BLIND TIMER" Size="30" Tracking="7.5" Color="White" HorizontalAlignment="Center" Margin="0,14,0,0" Opacity="0"><l:TrackedText.RenderTransform><TranslateTransform/></l:TrackedText.RenderTransform></l:TrackedText>
-        <Grid x:Name="SSkin" Width="110" Height="220" Margin="0,30,0,0" Opacity="0" RenderTransformOrigin="0.5,0.5">
-          <Grid.RenderTransform><TransformGroup><ScaleTransform/><TranslateTransform/></TransformGroup></Grid.RenderTransform>
-          <Image Source="assets/skin_body.png"/>
-          <Image Source="assets/skin_arm.png" RenderTransformOrigin="0.875,0.28"><Image.RenderTransform><RotateTransform x:Name="Arm"/></Image.RenderTransform></Image>
-        </Grid>
-        <l:TrackedText x:Name="SBy" Text="by BenioYouTube" Size="17" Tracking="2" Color="#6F7CFF" HorizontalAlignment="Center" Margin="0,20,0,0" Opacity="0"><l:TrackedText.RenderTransform><TranslateTransform/></l:TrackedText.RenderTransform></l:TrackedText>
-      </StackPanel>
-    </Grid>
   </Grid>
 </Window>

@@ -89,7 +89,7 @@ namespace Mob.BlindTimer
             var l = new List<Frame>();
             void F(string t, string bg, string fg, double z, int ms, int n = 1, bool g = false) { for (int i = 0; i < n; i++) l.Add(new Frame { Tex = t, Bg = bg, Fg = fg, Size = z, Ms = ms, Glitch = g }); }
             const string W = "#FAFAFA", D = "#111111", K = "#000000", L = "#FFFFFF", P = "#FFB3C1", Y = "#F4D35E", R = "#FF6B6B";
-            const string euler = "\\text{Euler's formula}\n \ne^{j\\theta} = \\cos \\theta + j \\sin \\theta";
+            const string euler = "\\text{Euler's formula}\n \ne^{j\\theta} = \\cos \\theta + j \\, \\sin \\theta";
             const string taylor = "\\text{Taylor Series for sin(x)}\n \n\\sin(x) = \\sum_{n=0}^{\\infty} \\frac{(-1)^n x^{2n+1}}{(2n+1)!}";
             const string t3 = "\\sin(x) \\approx x - \\frac{x^3}{3!}", t5 = t3 + " + \\frac{x^5}{5!}", re = "\\Re(e^{j\\theta}) = \\cos \\theta";
             F("\\text{sech} \\, x \\, d x = \\pi", W, D, 30, 360); F("\\int \\frac{d x}{\\sqrt{1-x^2}} = \\pi", W, D, 30, 360); F("A = \\pi r^2", W, D, 34, 320);

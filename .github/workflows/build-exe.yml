@@ -30,7 +30,7 @@ jobs:
           if (-not $p.WaitForExit(90000)) { $p.Kill(); "TIMEOUT" | Add-Content shots/log.txt }
           Remove-Item "$env:APPDATA/MOB-BlindTimer" -Recurse -Force -ErrorAction SilentlyContinue
           $r = Start-Process out/rel/MOB-BlindTimer.exe -PassThru
-          Start-Sleep 7
+          Start-Sleep 11
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height

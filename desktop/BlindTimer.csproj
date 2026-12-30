@@ -23,6 +23,6 @@
     <DefineConstants>$(DefineConstants);SHOTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <Resource Include="assets\*.png;assets\*.wav;assets\icon.ico;assets\fonts\*.ttf;assets\fonts\*.txt" />
+    <Resource Include="assets\logo.png;assets\*.mp4;assets\*.wav;assets\icon.ico;assets\fonts\*.ttf;assets\fonts\*.txt" />
   </ItemGroup>
 </Project>

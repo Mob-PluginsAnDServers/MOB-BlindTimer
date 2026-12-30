@@ -27,7 +27,8 @@ namespace Mob.BlindTimer
             try
             {
                 Directory.CreateDirectory("shots"); Is(Frames.All.Count == 49 && Frames.All.Sum(f => f.Ms) == 14390, "klatki 49 / 14390 ms: " + Frames.All.Count + "/" + Frames.All.Sum(f => f.Ms));
-                await Size(480, 800); await Task.Delay(1100); Shot("splash", 144); await Task.Delay(2800); Is(Splash.Visibility == Visibility.Collapsed, "splash znika");
+                await Size(480, 800); foreach (var ms in new[] { 0.7, 1.7, 2.4, 2.85, 3.2, 3.9, 4.6, 5.4, 6.3 }) { while (intro.Time < ms) await Task.Delay(15); Shot("intro" + (int)(ms * 100), 144); }
+                Is(intro.FilmPlaying, "film gra"); Is(intro.Shown <= 1, "postep " + intro.Shown); await Task.Delay(1500); Is(!splash && !Root.Children.Contains(intro) && Main.Opacity > .99, "ekran ladowania znika");
                 Is(hit != null && fail != null, "dzwieki wczytane");
                 Shot("idle"); Shot("idle200", 192);
                 SimKey(Key.Space); Is(core.State == State.Running && Result.Text == "", "spacja startuje, czas ukryty"); await Task.Delay(300); Shot("run");
@@ -46,7 +47,7 @@ namespace Mob.BlindTimer
                 await Size(1880, 1000); Force(65432); Shot("wide"); OpenSettings(); Shot("setwide"); CloseSettings();
                 cfg.Full = true; Full.Visibility = Visibility.Visible; foreach (int i in new[] { 0, 1, 3, 6, 7, 8, 12, 15, 17, 21, 28, 30, 31, 38, 40 }) { ShowFrame(i); Shot("m" + i.ToString("00")); }
                 await Size(480, 800); foreach (int i in new[] { 1, 28, 31, 40 }) { ShowFrame(i); Shot("p" + i.ToString("00")); }
-                ClearFx(); ToggleFullscreen(); await Task.Delay(500); Is(Root.ActualWidth >= SystemParameters.PrimaryScreenWidth, "pelny ekran " + Root.ActualWidth + "x" + Root.ActualHeight); ToggleFullscreen(); await Task.Delay(300); Is(WindowStyle == WindowStyle.SingleBorderWindow, "powrot z pelnego ekranu");
+                ClearFx(); ToggleFullscreen(); await Task.Delay(500); Is(Root.ActualWidth >= SystemParameters.PrimaryScreenWidth, "pelny ekran " + Root.ActualWidth + "x" + Root.ActualHeight); ResetAll(); splash = true; Start(); foreach (var ms in new[] { 2.0, 3.0, 5.2 }) { while (intro.Time < ms) await Task.Delay(15); Shot("introw" + (int)(ms * 100)); } SimKey(Key.Space); await Task.Delay(2200); Is(!splash && core.State == State.Zero, "klawisz pomija intro, timer nie rusza"); ToggleFullscreen(); await Task.Delay(300); Is(WindowStyle == WindowStyle.SingleBorderWindow, "powrot z pelnego ekranu");
                 Is(true, "KONIEC TESTU");
             }
             catch (Exception ex) { Is(false, ex.ToString()); }

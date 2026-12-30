@@ -23,7 +23,7 @@ namespace Mob.BlindTimer
         readonly Core core;
         readonly Stopwatch clock = Stopwatch.StartNew(), fxClock = new Stopwatch();
         readonly DispatcherTimer fxTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
-        readonly DispatcherTimer splashTimer = new DispatcherTimer();
+        Intro intro;
         readonly Random rnd = new Random();
         SoundPlayer hit, fail; MediaPlayer custom; string customPath;
         bool first = true, splash = true; int fxIndex = -1, failRun; double s = 1;
@@ -47,8 +47,6 @@ namespace Mob.BlindTimer
             Gear.Click += (o, e) => OpenSettings();
             Full.MouseLeftButtonDown += (o, e) => { e.Handled = true; ClearFx(); };
             Square.MouseLeftButtonDown += (o, e) => { e.Handled = true; ClearFx(); };
-            Splash.MouseLeftButtonDown += (o, e) => EndSplash();
-            splashTimer.Tick += (o, e) => EndSplash();
             fxTimer.Tick += (o, e) => FxTick();
 
             BindMain.Click += (o, e) => StartBinding("main");
@@ -92,7 +90,7 @@ namespace Mob.BlindTimer
         {
             double w = Root.ActualWidth, h = Root.ActualHeight; if (w < 1 || h < 1) return;
             s = Math.Min(w / 460, h / 800);
-            Scale(MainScale, s); Scale(GearScale, Clamp(s, 0.85, 2)); Scale(SplashScale, Math.Min(w / 460, h / 660));
+            Scale(MainScale, s); Scale(GearScale, Clamp(s, 0.85, 2));
             Scale(SetScale, Clamp(Math.Min(w / 466, h / 700), 0.72, 2.4));
             Cross.Width = Cross.Height = Math.Min(w, h) * 0.3;
             if (fxIndex >= 0) ShowFrame(fxIndex);
@@ -127,34 +125,26 @@ namespace Mob.BlindTimer
         }
         void Start()
         {
-            Render(); LoadSounds(); Activate(); Focus();
-            if (!cfg.Anim) { splash = false; Splash.Visibility = Visibility.Collapsed; return; }
-            var dec = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-            To(SLogo, OpacityProperty, 1, 600); ScaleTo((ScaleTransform)SLogo.RenderTransform, 0.6, 1, 800, 0, new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut });
-            To(STitle, OpacityProperty, 1, 600, 400, dec); To(STitle.RenderTransform, TranslateTransform.YProperty, 0, 600, 400, dec, null, 18);
-            var g = (TransformGroup)SSkin.RenderTransform; var back = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut };
-            To(SSkin, OpacityProperty, 1, 500, 750); ScaleTo((ScaleTransform)g.Children[0], 0.4, 1, 700, 750, back);
-            To(g.Children[1], TranslateTransform.YProperty, 0, 700, 750, back, null, 40);
-            To(SBy, OpacityProperty, 1, 600, 1300, dec); To(SBy.RenderTransform, TranslateTransform.YProperty, 0, 600, 1300, dec, null, 10);
-            var k = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(1450) }; double t = 0; var io = new SineEase { EasingMode = EasingMode.EaseInOut };
-            void K(double v, int ms) { t += ms; k.KeyFrames.Add(new EasingDoubleKeyFrame(v, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(t)), io)); }
-            K(0, 0); K(-125, 350); for (int i = 0; i < 6; i++) K(i % 2 == 0 ? -165 : -125, 200); K(0, 350);
-            Arm.BeginAnimation(RotateTransform.AngleProperty, k);
-            splashTimer.Interval = TimeSpan.FromMilliseconds(3600); splashTimer.Start();
+            Render(); Activate(); Focus();
+            if (!cfg.Anim) { splash = false; LoadSounds(); return; }
+            Main.Opacity = 0; Gear.Opacity = 0;
+            // prawdziwe zadania startowe, od nich zależy pasek postępu
+            intro = new Intro(new Action[] { () => hit = Snd("hit_song"), () => fail = Snd("fail_buzzer"), () => LoadCustom(cfg.Song), WarmFormulas, () => { OpenSettingsTexts(); UpdateLayout(); } }, Root.ActualWidth > Root.ActualHeight * 1.15);
+            intro.MouseLeftButtonDown += (o, e) => { e.Handled = true; intro.Skip(); };
+            intro.Finished += () =>
+            {
+                splash = false; var dec = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+                To(Main, OpacityProperty, 1, 480, 100, dec); ScaleTo(MainIn, 0.93, 1, 560, 100, new CubicEase { EasingMode = EasingMode.EaseOut }); To(Gear, OpacityProperty, 1, 420, 240);
+            };
+            Root.Children.Add(intro);
         }
-        void EndSplash()
-        {
-            if (!splash) return; splash = false; splashTimer.Stop(); Splash.IsHitTestVisible = false;
-            var e = new QuadraticEase { EasingMode = EasingMode.EaseIn };
-            To(Splash, OpacityProperty, 0, 350, 0, e, () => Splash.Visibility = Visibility.Collapsed);
-            ScaleTo(SplashOut, 1, 1.12, 350, 0, e);
-        }
+        void WarmFormulas() { var m = new MathView { Width = 200, Height = 200 }; m.Measure(new Size(200, 200)); m.Arrange(new Rect(0, 0, 200, 200)); foreach (var f in Frames.All) m.Show(f.Tex, Colors.White, 20, 0); }
 
         // ---------- sterowanie ----------
         void Press()
         {
             long now = clock.ElapsedMilliseconds;           // czas łapany od razu przy wciśnięciu
-            if (splash) { EndSplash(); return; }
+            if (splash) { intro?.Skip(); return; }
             if (Full.Visibility == Visibility.Visible) { ClearFx(); return; }
             var a = core.Press(now); if (a == Act.None) return;
             first = false; StopAudio(); ClearFx(); Render();
@@ -164,7 +154,7 @@ namespace Mob.BlindTimer
             if (core.Over) { fail?.Play(); if (cfg.Anim) FailFx(); }
             else if (core.Hit) { PlaySong(cfg.Song); if (cfg.Anim && !cfg.Safe) Celebrate(); }
         }
-        void ResetAll() { if (splash) { EndSplash(); return; } StopAudio(); ClearFx(); core.Reset(); first = false; Render(); }
+        void ResetAll() { if (splash) { intro?.Skip(); return; } StopAudio(); ClearFx(); core.Reset(); first = false; Render(); }
 
         void Render()
         {
@@ -189,10 +179,17 @@ namespace Mob.BlindTimer
                     hint = $"Cel: {Core.Sec(cfg.Target)} | różnica: {(d > 0 ? "+" : "")}{d} ms\n" + more;
                 }
             }
-            Status.Text = head; Status.Color = hc; Result.Text = res; Hint.Text = hint; BtnText.Text = btn; Circle.Fill = new SolidColorBrush(col);
+            Status.Text = head; Status.Color = hc; Result.Text = res; SetHint(hint); BtnText.Text = btn; Circle.Fill = new SolidColorBrush(col);
             Result.Foreground = new SolidColorBrush(core.Over && st == State.Stopped ? Red : Green);
             Color G(byte a) => Color.FromArgb(a, col.R, col.G, col.B);
             Glow.Fill = new RadialGradientBrush(new GradientStopCollection { new GradientStop(G(70), 0.68), new GradientStop(G(26), 0.82), new GradientStop(G(0), 1) });
+        }
+
+        void SetHint(string t)
+        {
+            Hint.Children.Clear();
+            foreach (var l in t.Split('\n')) Hint.Children.Add(new System.Windows.Controls.Viewbox { StretchDirection = System.Windows.Controls.StretchDirection.DownOnly, Height = 23, HorizontalAlignment = HorizontalAlignment.Center,
+                Child = new System.Windows.Controls.TextBlock { Text = l, FontSize = 15.5, Foreground = new SolidColorBrush(Grey) } });
         }
 
         // ---------- efekty ----------
@@ -211,7 +208,7 @@ namespace Mob.BlindTimer
         {
             bool same = i == fxIndex; fxIndex = i; var f = Frames.All[i]; var box = cfg.Full ? Full : Square; var m = cfg.Full ? FullMath : SquareMath;
             box.Background = new SolidColorBrush(C(f.Bg));
-            double em = cfg.Full ? f.Size * 1.05 * Math.Min(Root.ActualWidth / 420, Root.ActualHeight / 420) : f.Size * 0.6;
+            double em = cfg.Full ? f.Size * 1.4 * Math.Min(Root.ActualWidth / 420, Root.ActualHeight / 420) : f.Size * 0.6;
             m.Show(f.Tex, C(f.Fg), em, f.Glitch ? (same ? m.Shift : (rnd.NextDouble() - 0.5) * 0.24) : 0);
         }
         void ClearFx()
@@ -302,11 +299,14 @@ namespace Mob.BlindTimer
         // ---------- ustawienia ----------
         void OpenSettings()
         {
-            if (splash) return; StopAudio(); ClearFx();
+            if (splash) return; StopAudio(); ClearFx(); OpenSettingsTexts(); Settings.Visibility = Visibility.Visible;
+        }
+        void OpenSettingsTexts()
+        {
             SwEdit.IsChecked = cfg.Edit; SwSafe.IsChecked = cfg.Safe; SwAnim.IsChecked = cfg.Anim; SwFull.IsChecked = cfg.Full;
             TbTarget.Text = (cfg.Target / 1000.0).ToString("0.00", CultureInfo.InvariantCulture); TbTol.Text = cfg.Tol.ToString();
             newBind = cfg.Bind; newReset = cfg.Reset; newSong = cfg.Song; binding = null; Err.Visibility = Visibility.Collapsed;
-            SettingsTexts(); TolText(); Settings.Visibility = Visibility.Visible;
+            SettingsTexts(); TolText();
         }
         void SettingsTexts()
         {
