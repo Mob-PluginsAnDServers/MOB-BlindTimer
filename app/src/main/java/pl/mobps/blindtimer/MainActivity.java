@@ -1,0 +1,122 @@
+package pl.mobps.blindtimer;
+
+import android.app.Activity;
+import android.content.*;
+import android.content.res.AssetFileDescriptor;
+import android.database.Cursor;
+import android.hardware.*;
+import android.media.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.OpenableColumns;
+import android.view.*;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.FrameLayout;
+import java.util.Locale;
+
+/** Logika timera przeniesiona 1:1 z v8: stany, edit mode, safe mode, piosenka, buzzer i te same ustawienia w pamięci. */
+public class MainActivity extends Activity implements SensorEventListener {
+    static final int ZERO = 0, RUNNING = 1, STOPPED = 2, REQ_SONG = 42;
+    SharedPreferences prefs; boolean editMode, animEnabled = true, animFull = true, safeMode; long targetMs = 1000, tolMs = 10; String songUri, songName;
+    int state = ZERO; long startTime, stoppedElapsed; boolean first = true;
+    MediaPlayer player, failPlayer; boolean playerReady, playAfterPrepare, testing;
+    FrameLayout root; BackdropView back; HomeView home; SettingsView settings; FxView fx; TexView tex; Loader loader; boolean open; SensorManager sensors; float gx, gy; boolean gInit; final Handler h = new Handler(Looper.getMainLooper());
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b); Ui.init(this); prefs = getSharedPreferences("blindtimer", MODE_PRIVATE); loadPrefs(); Window w = getWindow(); w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); w.setStatusBarColor(0); w.setNavigationBarColor(0); w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION); if (Build.VERSION.SDK_INT >= 29) w.setNavigationBarContrastEnforced(false); if (Build.VERSION.SDK_INT >= 28) w.getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        setVolumeControlStream(AudioManager.STREAM_MUSIC); if (editMode) preparePlayer();
+        root = new FrameLayout(this); back = new BackdropView(this); home = new HomeView(this); settings = new SettingsView(this); fx = new FxView(this); for (View v : new View[]{back, home, settings, fx}) root.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() { public WindowInsets onApplyWindowInsets(View v, WindowInsets i) { int t = i.getSystemWindowInsetTop(), m = i.getSystemWindowInsetBottom(); if (m < Ui.px(200)) home.insets(t, m); settings.insets(t, m); fx.inset = t; if (loader != null) { loader.ui.insB = m; loader.ui.layoutUi(loader.ui.getWidth(), loader.ui.getHeight()); } return i; } });
+        setContentView(root); home.main.tap = home.dial.tap = new Runnable() { public void run() { press(); } }; home.reset.tap = new Runnable() { public void run() { home.reset.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); resetAll(); } }; home.gear.tap = new Runnable() { public void run() { openSettings(); } };
+        sensors = (SensorManager) getSystemService(SENSOR_SERVICE); motion(); render();
+        if (animEnabled) { home.setVisibility(View.INVISIBLE); back.live = false; loader = new Loader(this); root.addView(loader, new FrameLayout.LayoutParams(-1, -1)); } else home.enter(false);
+    }
+    void loaded() { loader = null; back.live = animEnabled; back.invalidate(); home.enter(true); }
+    void motion() { home.dial.animated = home.main.ambient = settings.save.ambient = animEnabled; back.live = animEnabled && loader == null; home.dial.invalidate(); home.main.invalidate(); back.invalidate(); }
+
+    void loadPrefs() { editMode = prefs.getBoolean("edit_mode", false); targetMs = prefs.getLong("target_ms", 1000); tolMs = prefs.getLong("tol_ms", 10); songUri = prefs.getString("song_uri", null); songName = prefs.getString("song_name", null); animEnabled = prefs.getBoolean("anim_enabled", true); animFull = prefs.getBoolean("anim_full", true); safeMode = prefs.getBoolean("safe_mode", false); }
+    static long truncDiff(long a, long b) { return (a / 10 - b / 10) * 10; }
+    boolean isOver(long ms) { return safeMode && ms / 10 > targetMs / 10; }
+    boolean isHit(long ms) { return editMode && Math.abs(truncDiff(ms, targetMs)) <= tolMs; }
+    static String format(long ms) { long cs = ms / 10, s = cs / 100, m = s / 60; return m > 0 ? String.format(Locale.US, "%d:%02d.%02d", m, s % 60, cs % 100) : String.format(Locale.US, "%d.%02d", s, cs % 100); }
+    static String formatSec(long ms) { return String.format(Locale.US, "%d.%02d s", ms / 1000, ms % 1000 / 10); }
+
+    // ---------- timer ----------
+    void press() {
+        long now = SystemClock.elapsedRealtime(); home.main.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        switch (state) {
+            case ZERO: stopSong(); startTime = now; state = RUNNING; first = false; render(); break;
+            case RUNNING: stoppedElapsed = now - startTime; state = STOPPED; render(); home.dial.kick.vel = 6;
+                if (isOver(stoppedElapsed)) { if (animEnabled) { fx.by = dialY(); fx.fail(); home.dial.nudge(); } back.energy = animEnabled ? 1 : 0; playFail(); }
+                else if (isHit(stoppedElapsed)) { if (animEnabled && !safeMode) celebrate(); else if (animEnabled) back.energy = 1; playSong(); } break;
+            default: if (isOver(stoppedElapsed)) { home.dial.nudge(); home.reset.hot(true); return; } clearFx(); stopSong(); startTime = now - stoppedElapsed; state = RUNNING; render();
+        }
+    }
+    void resetAll() { stopSong(); state = ZERO; home.reset.spin(); clearFx(); render(); if (failPlayer != null) { failPlayer.release(); failPlayer = null; } }
+    float dialY() { return home.dial.getTop() + home.dial.cy(); }
+
+    void render() {
+        InfoCard.Data d = new InfoCard.Data(); boolean goal = editMode || safeMode, over = state == STOPPED && isOver(stoppedElapsed), hit = state == STOPPED && isHit(stoppedElapsed);
+        String[] cel = {editMode ? (safeMode ? "Cel i limit" : "Cel") : "Limit", formatSec(targetMs)}, tl = {"Tolerancja", "±" + tolMs + " ms"}; int ds = DialView.IDLE; String lb = editMode ? safeMode ? "EDIT + SAFE" : "EDIT MODE" : safeMode ? "SAFE MODE" : "GOTOWY", tm = "0.00"; boolean hide = false;
+        if (goal) d.metrics = editMode ? new String[][]{cel, tl} : new String[][]{cel};
+        if (state == ZERO) { if (goal) d.lines = new String[][]{{"eyeoff", safeMode ? "Nie przekraczaj " + formatSec(targetMs) + "." : "Naciśnij START, liczba zniknie."}}; else { d.title = first ? "Naciśnij START" : "Jeszcze raz?"; d.lines = new String[][]{{"", first ? "Zatrzymaj we właściwym momencie." : "Naciśnij START, liczba zniknie."}, {"", first ? "Czasu nie zobaczysz do końca." : "Zatrzymaj, gdy poczujesz, że to już."}}; } home.main.set("play", "START", Ui.GREEN, Ui.CYAN, false); }
+        else if (state == RUNNING) { ds = DialView.RUN; lb = "LICZYSZ…"; hide = true; d.tint = Ui.CORAL; if (goal) d.lines = new String[][]{{"eyeoff", "Czas jest ukryty."}}; else { d.title = "Czas jest ukryty"; d.lines = new String[][]{{"", "Licz w głowie i naciśnij STOP."}}; } home.main.set("stop", "STOP", Ui.CORAL, Ui.CORAL2, false); }
+        else {
+            ds = DialView.STOP; lb = "TWÓJ CZAS"; tm = format(stoppedElapsed); d.tint = Ui.AMBER; String[] go = {"resume", "DALEJ: czas znika i liczy dalej"}, re = {"reset", "RESET: wyzeruj do 0"}; home.main.set("resume", "DALEJ", Ui.AMBER, Ui.AMBER2, false);
+            if (over) { ds = DialView.OVER; lb = "PRZEKROCZONO!"; d.tint = d.metricCol = Ui.CORAL; d.metrics = new String[][]{{"Limit", formatSec(targetMs)}, {"Przekroczono o", formatSec(truncDiff(stoppedElapsed, targetMs))}}; d.lines = new String[][]{{"reset", "Dotknij RESET, aby zagrać od nowa."}}; home.main.set("end", "KONIEC", Ui.CORAL, Ui.CORAL2, true); }
+            else if (safeMode) { ds = DialView.SAFE; lb = "BEZPIECZNIE"; hide = true; d.tint = Ui.GREEN; d.metrics = new String[][]{{"Limit", formatSec(targetMs)}}; d.lines = new String[][]{go}; }
+            else if (editMode) { long df = truncDiff(stoppedElapsed, targetMs); if (hit) { ds = DialView.HIT; lb = "TRAFIONE!"; d.tint = Ui.GREEN; } d.metricCol = hit ? Ui.GREEN : Ui.AMBER; d.metrics = new String[][]{cel, {"Różnica", (df > 0 ? "+" : df < 0 ? "−" : "") + Math.abs(df) + " ms"}}; d.gauge = true; d.diff = df; d.tol = tolMs; }
+            else { d.title = ""; d.lines = new String[][]{go, re}; }
+        }
+        home.dial.show(ds, lb, tm, hide); home.card.show(d); home.reset.dim = state == ZERO; home.reset.hot(over); back.accent(over || state == RUNNING ? Ui.CORAL : state == STOPPED && !hit && !safeMode ? Ui.AMBER : hit ? Ui.GREEN : Ui.CYAN);
+    }
+
+    // ---------- efekty ----------
+    void celebrate() {
+        clearFx(); back.energy = 1; tex = new TexView(this, animFull); FrameLayout.LayoutParams lp; if (animFull) lp = new FrameLayout.LayoutParams(-1, -1); else { float R = home.dial.radius(); int top = home.it + Ui.px(8), z = (int) Math.max(Ui.dp(96), Math.min(Ui.dp(190), dialY() - R * .52f - top)); lp = new FrameLayout.LayoutParams(z, z, Gravity.TOP | Gravity.CENTER_HORIZONTAL); lp.topMargin = top; fx.burst(home.getWidth() / 2f, dialY(), R, Ui.GREEN, Ui.CYAN); }
+        root.addView(tex, root.indexOfChild(settings), lp); final TexView me = tex; me.gone = new Runnable() { public void run() { closeTex(me); } }; me.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { closeTex(me); } }); me.start();
+        if (animFull) me.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { public void onLayoutChange(View v, int a, int b, int c, int d, int e, int f, int g, int i) { v.removeOnLayoutChangeListener(this); try { android.animation.Animator r = ViewAnimationUtils.createCircularReveal(v, v.getWidth() / 2, (int) dialY(), home.dial.radius() * .7f, (float) Math.hypot(v.getWidth(), v.getHeight())); r.setDuration(320); r.setInterpolator(Ui.MOVE); r.start(); } catch (Exception x) { } } });
+        else { me.setScaleX(.5f); me.setScaleY(.5f); me.setAlpha(0); me.animate().alpha(1).scaleX(1).scaleY(1).setDuration(420).setInterpolator(Ui.ENTER).start(); }
+    }
+    void closeTex(final TexView v) { if (tex != v) return; tex = null; v.setClickable(false); v.gone = null; if (animFull) fx.burst(home.getWidth() / 2f, dialY(), home.dial.radius(), Ui.GREEN, Ui.CYAN); v.animate().alpha(0).scaleX(animFull ? 1.06f : .8f).scaleY(animFull ? 1.06f : .8f).setDuration(260).withEndAction(new Runnable() { public void run() { root.removeView(v); } }).start(); }
+    void clearFx() { fx.clear(); if (tex != null) { tex.gone = null; root.removeView(tex); tex = null; } }
+
+    // ---------- ustawienia ----------
+    void openSettings() { if (open) return; open = true; clearFx(); String nm = songName != null ? songName : "Math edit (domyślna)"; settings.load(editMode, safeMode, animEnabled, animFull, targetMs, tolMs, nm); settings.enter(true, null); home.animate().scaleX(.92f).scaleY(.92f).alpha(.0f).setDuration(320).setInterpolator(Ui.MOVE).withEndAction(new Runnable() { public void run() { if (open) home.setVisibility(View.INVISIBLE); } }).start(); }
+    void closeSettings() { if (!open) return; open = false; hideKeyboard(); if (testing) { stopSong(); endTest(); } settings.enter(false, null); home.setVisibility(View.VISIBLE); home.animate().cancel(); home.animate().scaleX(1).scaleY(1).alpha(1).setStartDelay(60).setDuration(460).setInterpolator(Ui.ENTER).withEndAction(null).start(); }
+    void hideKeyboard() { ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(settings.getWindowToken(), 0); settings.requestFocus(); }
+    boolean saveSettings(boolean close) {
+        Double s = settings.sec(); if (s == null) { fx.note("Wpisz poprawny czas, np. 1.00"); settings.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); return false; }
+        targetMs = Math.round(s * 1000); tolMs = settings.tolMs(); editMode = settings.edit.on; safeMode = settings.safe.on; animEnabled = settings.anim.on; animFull = settings.full.on;
+        prefs.edit().putBoolean("edit_mode", editMode).putLong("target_ms", targetMs).putLong("tol_ms", tolMs).putBoolean("anim_enabled", animEnabled).putBoolean("anim_full", animFull).putBoolean("safe_mode", safeMode).apply();
+        if (editMode && player == null) preparePlayer(); motion(); if (close) { closeSettings(); if (state != RUNNING) render(); } return true;
+    }
+    void testSong() { if (testing) { stopSong(); endTest(); return; } if (saveSettings(false)) { testing = true; settings.playing(true); playSong(); } }
+    void endTest() { testing = false; settings.playing(false); }
+    void pickSong() { Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("audio/*"); i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION); try { startActivityForResult(i, REQ_SONG); } catch (Exception e) { fx.note("Brak aplikacji do wyboru pliku"); } }
+    @Override protected void onActivityResult(int rq, int rs, Intent d) {
+        super.onActivityResult(rq, rs, d); if (rq != REQ_SONG || rs != RESULT_OK || d == null || d.getData() == null) return; Uri u = d.getData(); try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception e) { }
+        songUri = u.toString(); songName = queryName(u); prefs.edit().putString("song_uri", songUri).putString("song_name", songName).apply(); settings.song.setText(songName != null ? songName : "wybrano"); if (testing) endTest(); releasePlayer(); preparePlayer();
+    }
+    String queryName(Uri u) { try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) { return c != null && c.moveToFirst() ? c.getString(0) : null; } catch (Exception e) { return null; } }
+
+    // ---------- dźwięk ----------
+    void preparePlayer() {
+        releasePlayer(); try { MediaPlayer m = new MediaPlayer(); m.setAudioAttributes(new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).setUsage(AudioAttributes.USAGE_MEDIA).build()); if (songUri != null) m.setDataSource(this, Uri.parse(songUri)); else { AssetFileDescriptor a = getResources().openRawResourceFd(R.raw.hit_song); m.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); a.close(); }
+            m.setOnPreparedListener(new MediaPlayer.OnPreparedListener() { public void onPrepared(MediaPlayer p) { playerReady = true; if (playAfterPrepare) { playAfterPrepare = false; p.start(); } } }); m.setOnErrorListener(new MediaPlayer.OnErrorListener() { public boolean onError(MediaPlayer p, int a, int b) { releasePlayer(); if (testing) endTest(); return true; } }); m.setOnCompletionListener(new MediaPlayer.OnCompletionListener() { public void onCompletion(MediaPlayer p) { if (testing) endTest(); } }); m.prepareAsync(); player = m;
+        } catch (Exception e) { player = null; playerReady = false; }
+    }
+    void playSong() { if (player == null) preparePlayer(); if (player == null) { fx.note("Nie można odtworzyć piosenki"); if (testing) endTest(); return; } if (playerReady) { try { player.seekTo(0); player.start(); } catch (Exception e) { } } else playAfterPrepare = true; }
+    void stopSong() { playAfterPrepare = false; try { if (playerReady && player != null && player.isPlaying()) { player.pause(); player.seekTo(0); } } catch (Exception e) { } }
+    void releasePlayer() { playerReady = playAfterPrepare = false; try { if (player != null) player.release(); } catch (Exception e) { } player = null; }
+    void playFail() { if (failPlayer != null) failPlayer.release(); failPlayer = MediaPlayer.create(this, R.raw.fail_buzzer); if (failPlayer != null) failPlayer.start(); }
+
+    // ---------- cykl życia ----------
+    @Override public void onBackPressed() { if (tex != null) closeTex(tex); else if (open) closeSettings(); else super.onBackPressed(); }
+    @Override protected void onResume() { super.onResume(); Sensor s = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER); if (s != null) sensors.registerListener(this, s, SensorManager.SENSOR_DELAY_UI); }
+    @Override protected void onPause() { super.onPause(); if (sensors != null) sensors.unregisterListener(this); }
+    @Override protected void onStop() { super.onStop(); stopSong(); if (testing) endTest(); }
+    @Override protected void onDestroy() { releasePlayer(); if (failPlayer != null) failPlayer.release(); super.onDestroy(); }
+    @Override public void onAccuracyChanged(Sensor s, int a) { }
+    @Override public void onSensorChanged(SensorEvent e) { if (!animEnabled || loader != null) return; float x = e.values[0], y = e.values[1]; if (!gInit) { gx = x; gy = y; gInit = true; } gx += (x - gx) * .02f; gy += (y - gy) * .02f; float tx = Math.max(-1, Math.min(1, (gx - x) / 3.5f)), ty = Math.max(-1, Math.min(1, (y - gy) / 3.5f)); back.tx = home.dial.tiltX = tx; back.ty = home.dial.tiltY = ty; }
+}

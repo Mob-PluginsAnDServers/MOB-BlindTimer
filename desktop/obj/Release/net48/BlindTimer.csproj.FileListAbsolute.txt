@@ -1,0 +1,14 @@
+/tmp/rel/MOB-BlindTimer.exe
+/home/claude/desk/desktop/obj/Release/net48/App.baml
+/home/claude/desk/desktop/obj/Release/net48/MainWindow.g.cs
+/home/claude/desk/desktop/obj/Release/net48/App.g.cs
+/home/claude/desk/desktop/obj/Release/net48/GeneratedInternalTypeHelper.g.cs
+/home/claude/desk/desktop/obj/Release/net48/MOB-BlindTimer_MarkupCompile.cache
+/home/claude/desk/desktop/obj/Release/net48/MOB-BlindTimer_MarkupCompile.lref
+/home/claude/desk/desktop/obj/Release/net48/MainWindow.baml
+/home/claude/desk/desktop/obj/Release/net48/MOB-BlindTimer.g.resources
+/home/claude/desk/desktop/obj/Release/net48/BlindTimer.GeneratedMSBuildEditorConfig.editorconfig
+/home/claude/desk/desktop/obj/Release/net48/BlindTimer.AssemblyInfoInputs.cache
+/home/claude/desk/desktop/obj/Release/net48/BlindTimer.AssemblyInfo.cs
+/home/claude/desk/desktop/obj/Release/net48/BlindTimer.csproj.CoreCompileInputs.cache
+/home/claude/desk/desktop/obj/Release/net48/MOB-BlindTimer.exe

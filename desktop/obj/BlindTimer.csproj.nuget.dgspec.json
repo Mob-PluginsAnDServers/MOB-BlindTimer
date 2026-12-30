@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "restore": {
+    "/home/claude/desk/desktop/BlindTimer.csproj": {}
+  },
+  "projects": {
+    "/home/claude/desk/desktop/BlindTimer.csproj": {
+      "version": "2.0.0",
+      "restore": {
+        "projectUniqueName": "/home/claude/desk/desktop/BlindTimer.csproj",
+        "projectName": "MOB-BlindTimer",
+        "projectPath": "/home/claude/desk/desktop/BlindTimer.csproj",
+        "packagesPath": "/root/.nuget/packages/",
+        "outputPath": "/home/claude/desk/desktop/obj/",
+        "projectStyle": "PackageReference",
+        "configFilePaths": [
+          "/root/.nuget/NuGet/NuGet.Config"
+        ],
+        "originalTargetFrameworks": [
+          "net48"
+        ],
+        "sources": {
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net48": {
+            "targetAlias": "net48",
+            "projectReferences": {}
+          }
+        },
+        "warningProperties": {
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        }
+      },
+      "frameworks": {
+        "net48": {
+          "targetAlias": "net48",
+          "dependencies": {
+            "Microsoft.NETFramework.ReferenceAssemblies": {
+              "suppressParent": "All",
+              "target": "Package",
+              "version": "[1.0.3, )",
+              "autoReferenced": true
+            }
+          },
+          "runtimeIdentifierGraphPath": "/home/claude/dn/sdk/8.0.404/RuntimeIdentifierGraph.json"
+        }
+      }
+    }
+  }
+}
