@@ -1,0 +1,7 @@
+Starting: Intent { cmp=pl.mobps.blindtimer/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: pl.mobps.blindtimer/.MainActivity
+TotalTime: 2450
+WaitTime: 2454
+Complete
