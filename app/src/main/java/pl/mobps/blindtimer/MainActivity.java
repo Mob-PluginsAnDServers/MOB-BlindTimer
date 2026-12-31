@@ -141,7 +141,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     void playFail() { if (failPlayer != null) failPlayer.release(); failPlayer = MediaPlayer.create(this, R.raw.fail_buzzer); if (failPlayer != null) failPlayer.start(); }
 
     // ---------- cykl życia ----------
-    @Override public void onBackPressed() { if (tex != null) closeTex(tex); else if (duel != null) closeDuel(); else if (open) closeSettings(); else super.onBackPressed(); }
+    @Override public void onBackPressed() { if (tex != null) closeTex(tex); else if (duel != null) closeDuel(); else if (open) closeSettings(); else if (rec && loader == null) openSettings(); else super.onBackPressed(); }
     @Override protected void onResume() { super.onResume(); Sensor s = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER); if (s != null) sensors.registerListener(this, s, SensorManager.SENSOR_DELAY_UI); }
     @Override protected void onPause() { super.onPause(); if (sensors != null) sensors.unregisterListener(this); }
     @Override protected void onStop() { super.onStop(); stopSong(); if (testing) endTest(); }
