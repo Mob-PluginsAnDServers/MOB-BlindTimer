@@ -7,7 +7,7 @@ import android.view.View;
 
 /** Karta pod tarczą: tryb, cel, wynik i wskaźnik celności. Nigdy nie zdradza czasu, gdy jest ukryty. */
 final class InfoCard extends View {
-    static final class Data { String[][] metrics = {}; int metricCol = Ui.TXT; String[][] lines = {}; String title = ""; boolean gauge; float diff, tol; int tint = Ui.CYAN; }
+    static final class Data { String[][] metrics = {}; int metricCol = Ui.TXT; String[][] lines = {}; String title = ""; boolean gauge, chips; float diff, tol; int tint = Ui.CYAN; }
     Data cur = new Data(), old; float t = 1, entry = 1; long last; final Ui.Spring needle = new Ui.Spring(0, 90, .42f); final RectF r = new RectF(); final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     InfoCard(Context c) { super(c); }
     void show(Data n) { old = cur; cur = n; t = 0; if (n.gauge) { needle.set(n.diff >= 0 ? 1.1f : -1.1f); float range = Math.max(Math.max(n.tol * 4, 100), Math.abs(n.diff) * 1.18f); needle.to = n.diff / range; } StringBuilder b = new StringBuilder(n.title); for (String[] m : n.metrics) b.append(", ").append(m[0]).append(": ").append(m[1]); for (String[] l : n.lines) b.append(", ").append(l[1]); setContentDescription(b); invalidate(); }
@@ -19,11 +19,11 @@ final class InfoCard extends View {
     void body(Canvas c, Data d, float a, float dy, float k) {
         if (a <= 0) return; c.save(); c.translate(0, dy); float x = r.left + Ui.dp(20), R = r.right - Ui.dp(20), h = r.height(); boolean tight = h < Ui.dp(104);
         if (d.metrics.length > 0) {
-            float y = r.top + h * (d.gauge ? tight ? .135f : .165f : tight ? .24f : .23f), cw = (R - x) / Math.max(2, d.metrics.length);
-            for (int i = 0; i < d.metrics.length; i++) { float mx = x + i * cw; Paint q = Ui.text(Ui.medium, 12, Ui.al(Ui.TXT3, a), Paint.Align.LEFT); c.drawText(d.metrics[i][0], mx, Ui.cap(q, y), q); Paint v = Ui.text(Ui.display, tight ? 20 : 23, Ui.al(i == d.metrics.length - 1 && i > 0 ? d.metricCol : Ui.TXT, a), Paint.Align.LEFT); v.setFontFeatureSettings("tnum"); Ui.fit(v, d.metrics[i][1], cw - Ui.dp(8)); c.drawText(d.metrics[i][1], mx, Ui.cap(v, y + Ui.dp(tight ? 20 : 23)), v); }
+            float y = d.chips ? r.top + Ui.dp(tight ? 14 : 17) : r.top + h * (d.gauge ? tight ? .135f : .165f : tight ? .24f : .23f), cw = (R - x) / Math.max(2, d.metrics.length);
+            for (int i = 0; i < d.metrics.length; i++) { float mx = x + i * cw; Paint q = Ui.text(Ui.medium, 12, Ui.al(Ui.TXT3, a), Paint.Align.LEFT); c.drawText(d.metrics[i][0], mx, Ui.cap(q, y), q); Paint v = Ui.text(Ui.display, tight ? 20 : 23, Ui.al(i == d.metrics.length - 1 && i > 0 ? d.metricCol : Ui.TXT, a), Paint.Align.LEFT); v.setFontFeatureSettings("tnum"); Ui.fit(v, d.metrics[i][1], cw - Ui.dp(12)); c.drawText(d.metrics[i][1], mx, Ui.cap(v, y + Ui.dp(tight ? 20 : 23)), v); }
         }
         if (d.gauge) { gauge(c, d, x, R, r.bottom - (tight ? Ui.dp(33) : h * .305f), a, k); }
-        else { int n = d.lines.length; float lh = Ui.dp(tight ? 21 : 24), y = d.metrics.length > 0 ? r.bottom - h * .20f - (n - 1) * lh * .5f : r.centerY() - (n - 1) * lh / 2 + (d.title.length() > 0 ? Ui.dp(13) : 0); if (d.title.length() > 0) { Paint q = Ui.text(Ui.bold, 17, Ui.al(Ui.TXT, a), Paint.Align.LEFT); Ui.fit(q, d.title, R - x); c.drawText(d.title, x, Ui.cap(q, y - Ui.dp(26)), q); }
+        else { int n = d.lines.length; float lh = Ui.dp(tight ? 21 : 24), y = d.metrics.length > 0 ? r.bottom - h * .20f - (n - 1) * lh * .5f : r.centerY() - (n - 1) * lh / 2 + (d.title.length() > 0 ? Ui.dp(13) : 0); if (d.chips) y = r.top + Ui.dp(tight ? 37 : 43); if (d.title.length() > 0) { Paint q = Ui.text(Ui.bold, 17, Ui.al(Ui.TXT, a), Paint.Align.LEFT); Ui.fit(q, d.title, R - x); c.drawText(d.title, x, Ui.cap(q, y - Ui.dp(d.chips ? 22 : 26)), q); }
             for (String[] l : d.lines) { Paint q = Ui.text(Ui.regular, 14.5f, Ui.al(Ui.TXT2, a), Paint.Align.LEFT); float ix = l[0].length() > 0 ? Ui.dp(28) : 0; if (ix > 0) Ui.icon(c, l[0], x + Ui.dp(9), y, Ui.dp(18), Ui.al(d.tint, a)); Ui.fit(q, l[1], R - x - ix); c.drawText(l[1], x + ix, Ui.cap(q, y), q); y += lh; } }
         c.restore();
     }

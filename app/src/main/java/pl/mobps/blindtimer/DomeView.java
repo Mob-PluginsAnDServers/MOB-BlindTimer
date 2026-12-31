@@ -13,7 +13,7 @@ import android.view.View;
  */
 final class DomeView extends View {
     int[] th = Ui.THEMES[0]; static final long BOUNCE = 170;
-    String text = "START", old = ""; boolean off, ambient = true, held; float tt = 1, entry = 1, flash, wave = 1; long last, hitAt = -9999; Runnable tap; float tiltX, tiltY, sx, sy;
+    String text = "START", old = ""; boolean off, ambient = true, held; float tt = 1, entry = 1, flash, wave = 1; long last, hitAt = -9999; Runnable tap, down, up; float tiltX, tiltY, sx, sy;
     final Ui.Spring press = new Ui.Spring(0, 1500, .55f), dim = new Ui.Spring(0, 90, 1); final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG); final Path path = new Path();
     DomeView(Context c) { super(c); setClickable(true); setFocusable(true); setContentDescription(text); }
     float radius() { return Math.min(getWidth() / 2.10f, getHeight() / 2.16f); }
@@ -23,9 +23,9 @@ final class DomeView extends View {
     public boolean onTouchEvent(MotionEvent e) {
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) { float dx = e.getX() - getWidth() / 2f, dy = e.getY() - cy(), r = radius() * 1.04f; if (dx * dx + dy * dy > r * r) return false; held = true; press.to = 1; press.vel = Math.max(press.vel, 28); invalidate(); long now = SystemClock.uptimeMillis(); if (now - hitAt > BOUNCE) { hitAt = now; performClick(); } return true; }
-        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { held = false; press.to = 0; invalidate(); } return true;
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { if (held && up != null) up.run(); held = false; press.to = 0; invalidate(); } return true;
     }
-    public boolean performClick() { super.performClick(); if (!off) { flash = 1; wave = 0; } performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); if (tap != null) tap.run(); invalidate(); return true; }
+    public boolean performClick() { super.performClick(); if (!off) { flash = 1; wave = 0; } performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); if (down != null) down.run(); if (tap != null) tap.run(); invalidate(); return true; }
 
     Paint f(Shader s) { p.setStyle(Paint.Style.FILL); p.setShader(s); p.setColor(-1); return p; }
     void disc(Canvas c, float x, float y, float r, Shader s, float a) { f(s); p.setAlpha((int) (255 * Ui.cl(a))); c.drawCircle(x, y, r, p); }

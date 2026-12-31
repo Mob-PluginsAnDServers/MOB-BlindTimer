@@ -18,7 +18,7 @@ final class WatchView extends DialView {
     void colors(int st) { if (st == OVER) { a1 = Ui.CORAL; a2 = 0xFFFF1F5A; } else if (mono) { a1 = th[0]; a2 = Ui.mix(th[0], th[2], .35f); } else if (st == RUN) { a1 = Ui.CORAL; a2 = Ui.CORAL2; } else if (st == STOP) { a1 = Ui.AMBER; a2 = Ui.AMBER2; } else { a1 = th[1]; a2 = th[2]; } }
     void show(int st, String lb, String tm, boolean hide) { super.show(st, lb, tm, hide); run.to = st == RUN ? 1 : 0; }
     public boolean onTouchEvent(MotionEvent e) {
-        if (tap == null) return false; float dx = e.getX() - getWidth() / 2f, dy = e.getY() - cy(), r = radius() * 1.05f;
+        if (tap == null) return super.onTouchEvent(e); float dx = e.getX() - getWidth() / 2f, dy = e.getY() - cy(), r = radius() * 1.05f;
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { if (dx * dx + dy * dy > r * r) return false; press.to = 1; performClick(); invalidate(); return true; }
         if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) { press.to = 0; invalidate(); } return true;
     }
