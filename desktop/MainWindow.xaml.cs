@@ -6,62 +6,37 @@ using System.IO;
 using System.Media;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace Mob.BlindTimer
 {
     public partial class MainWindow : Window
     {
-        static readonly Color Green = C("#00FFA3"), Red = C("#FF4D6D"), Amber = C("#FFC24D"), Grey = C("#9A9AAA");
         static Color C(string s) => (Color)ColorConverter.ConvertFromString(s);
-
-        readonly Config cfg = Config.Load();
-        readonly Core core;
-        readonly Stopwatch clock = Stopwatch.StartNew(), fxClock = new Stopwatch();
-        readonly DispatcherTimer fxTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
-        Intro intro;
-        readonly Random rnd = new Random();
-        SoundPlayer hit, fail; MediaPlayer custom; string customPath;
-        bool first = true, splash = true; int fxIndex = -1, failRun; double s = 1;
-        string binding, newBind, newReset, newSong;     // stan otwartych ustawień
-        WindowStyle oldStyle; WindowState oldState; bool fullscreen;
+        readonly Config cfg = Config.Load(); readonly Core core; readonly Stopwatch clock = Stopwatch.StartNew(), fxClock = new Stopwatch(); readonly DispatcherTimer fxTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) }; readonly Random rnd = new Random();
+        readonly Backdrop back = new Backdrop(); readonly Home home; readonly FxView fx; readonly Settings set; readonly Scaler homeS, fxS, setS; Scaler duelS; Duel duel; readonly Border full = new Border(), square = new Border { CornerRadius = new CornerRadius(20), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }; readonly MathView fullM = new MathView(), squareM = new MathView();
+        Intro intro; SoundPlayer hit, fail; MediaPlayer custom; string customPath; Click cDown, cUp; bool first = true, splash = true, open, testing, sure; int fxIndex = -1; string binding, nBind, nBind2, nReset, nSong; WindowStyle oldStyle; WindowState oldState; bool fullscreen;
 
         public MainWindow()
         {
-            core = new Core(cfg);
-            InitializeComponent();
-            RestoreWindow();
-            Root.SizeChanged += (o, e) => Rescale();
-            SourceInitialized += (o, e) => DarkTitle();
-            Loaded += (o, e) => Start();
-            Closing += (o, e) => SaveWindow();
-
-            Btn.MouseLeftButtonDown += (o, e) => { e.Handled = true; Press(); };
-            Btn.MouseEnter += (o, e) => To(CircleHi, OpacityProperty, 0.08, 120);
-            Btn.MouseLeave += (o, e) => To(CircleHi, OpacityProperty, 0, 160);
-            ResetBtn.Click += (o, e) => ResetAll();
-            Gear.Click += (o, e) => OpenSettings();
-            Full.MouseLeftButtonDown += (o, e) => { e.Handled = true; ClearFx(); };
-            Square.MouseLeftButtonDown += (o, e) => { e.Handled = true; ClearFx(); };
-            fxTimer.Tick += (o, e) => FxTick();
-
-            BindMain.Click += (o, e) => StartBinding("main");
-            BindReset.Click += (o, e) => StartBinding("reset");
-            PickSong.Click += (o, e) => Pick();
-            TestSong.Click += (o, e) => PlaySong(newSong);
-            SaveBtn.Click += (o, e) => { if (SaveSettings()) CloseSettings(); };
-            TbTol.TextChanged += (o, e) => TolText();
-            TbTarget.TextChanged += (o, e) => TolText();
-            PreviewKeyDown += OnKey;
-            PreviewMouseDown += OnMouse;
+            core = new Core(cfg); Ui.init(); home = new Home(); fx = new FxView(); set = new Settings(); InitializeComponent(); RestoreWindow();
+            homeS = new Scaler(home, HomeK); fxS = new Scaler(fx, HomeK) { IsHitTestVisible = false }; setS = new Scaler(set, z => z.Width > z.Height * 1.1 && z.Width > 700 ? Math.Max(.72, Math.Min(1.7, z.Width / 1080)) : Math.Max(.72, Math.Min(1.5, z.Width / 480))) { Visibility = Visibility.Collapsed };
+            homeS.scaled = k => home.Cache(k * Dpi); full.Child = fullM; square.Child = squareM; full.Visibility = square.Visibility = Visibility.Collapsed; foreach (var e in new UIElement[] { back, homeS, square, full, setS, fxS }) Root.Children.Add(e);
+            Root.SizeChanged += (o, e) => { Canvas.ppd = Dpi; if (fxIndex >= 0) ShowFrame(fxIndex); }; SourceInitialized += (o, e) => DarkTitle(); Loaded += (o, e) => Start(); Closing += (o, e) => SaveWindow();
+            home.dome.tap = home.deck.tap = () => Press(); home.reset.tap = ResetAll; home.gear.tap = OpenSettings; Sound(home.dome); for (int i = 0; i < 4; i++) { int n = i; home.chip[i].tap = () => { if (core.State != State.Zero) return; if (n < 3) Quick(Home.QUICK[n] * 1000L); else OpenDuel(); }; }
+            full.MouseLeftButtonDown += (o, e) => { e.Handled = true; ClearFx(true); }; square.MouseLeftButtonDown += (o, e) => { e.Handled = true; ClearFx(true); }; fxTimer.Tick += (o, e) => FxTick();
+            set.close.tap = CloseSettings; set.save.tap = () => { if (SaveSettings()) CloseSettings(); }; set.k1.b.tap = () => Bind("main"); set.k2.b.tap = () => Bind("reset"); set.k3.b.tap = () => Bind("p2"); set.pick.tap = Pick; set.test.tap = () => { if (testing) StopAudio(); else { PlaySong(nSong); Testing(true); } }; set.wipe.tap = () => { if (!sure) { sure = true; set.wipe.text = "Na pewno? Kliknij jeszcze raz"; set.wipe.invalidate(); return; } core.Clear(); Results(); };
+            PreviewKeyDown += OnKey; PreviewKeyUp += (o, e) => Lift("K:" + Real(e)); PreviewMouseDown += OnMouse; PreviewMouseUp += (o, e) => Lift("M:" + e.ChangedButton); Deactivated += (o, e) => Lift(null);
 #if SHOTS
             Loaded += (o, e) => RunShots();
 #endif
         }
+        /// <summary>Skala układu telefonowego: okno pionowe albo poziome, zawsze wektorowo ostre.</summary>
+        static double HomeK(Size z) => z.Width > z.Height ? Math.Min(z.Width / 860, z.Height / 420) : Math.Min(z.Width / 400, z.Height / 760);
 
         // ---------- okno i skalowanie ----------
         void RestoreWindow()
@@ -84,17 +59,6 @@ namespace Mob.BlindTimer
             if (!b.IsEmpty && b.Width > 0) { cfg.X = b.X; cfg.Y = b.Y; cfg.W = b.Width; cfg.H = b.Height; }
             cfg.Max = !fullscreen && WindowState == WindowState.Maximized; cfg.Save();
         }
-        static double Clamp(double v, double a, double b) => Math.Max(a, Math.Min(b, v));
-        static void Scale(ScaleTransform t, double k) { t.ScaleX = t.ScaleY = k; }
-        void Rescale()
-        {
-            double w = Root.ActualWidth, h = Root.ActualHeight; if (w < 1 || h < 1) return;
-            s = Math.Min(w / 460, h / 800);
-            Scale(MainScale, s); Scale(GearScale, Clamp(s, 0.85, 2));
-            Scale(SetScale, Clamp(Math.Min(w / 466, h / 700), 0.72, 2.4));
-            Cross.Width = Cross.Height = Math.Min(w, h) * 0.3;
-            if (fxIndex >= 0) ShowFrame(fxIndex);
-        }
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
         void DarkTitle()
         {
@@ -111,123 +75,83 @@ namespace Mob.BlindTimer
             else { fullscreen = false; WindowState = WindowState.Normal; ResizeMode = ResizeMode.CanResize; WindowStyle = oldStyle; WindowState = oldState; }
         }
 
-        // ---------- animacje ----------
-        static void To(IAnimatable o, DependencyProperty p, double to, int ms, int delay = 0, IEasingFunction ease = null, Action done = null, double? from = null)
-        {
-            var a = new DoubleAnimation { To = to, From = from, Duration = TimeSpan.FromMilliseconds(ms), BeginTime = TimeSpan.FromMilliseconds(delay), EasingFunction = ease };
-            if (done != null) a.Completed += (x, e) => done();
-            o.BeginAnimation(p, a);
-        }
-        static void ScaleTo(ScaleTransform t, double from, double to, int ms, int delay, IEasingFunction e)
-        {
-            t.ScaleX = t.ScaleY = from;
-            To(t, ScaleTransform.ScaleXProperty, to, ms, delay, e); To(t, ScaleTransform.ScaleYProperty, to, ms, delay, e);
-        }
+        double Dpi => VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        protected override void OnDpiChanged(DpiScale a, DpiScale b) { base.OnDpiChanged(a, b); Canvas.ppd = b.PixelsPerDip; homeS.InvalidateMeasure(); duelS?.InvalidateMeasure(); }
+        protected override void OnStateChanged(EventArgs e) { base.OnStateChanged(e); Live(); }
+        /// <summary>Tło stoi, gdy go nie widać: pod ustawieniami i po zminimalizowaniu.</summary>
+        void Live() { back.live = cfg.Anim && !splash && !open && WindowState != WindowState.Minimized; if (back.live) back.invalidate(); }
+        /// <summary>Chwila wciśnięcia, a nie chwila, w której program zdążył je obsłużyć.</summary>
+        long Now() { int lag = Environment.TickCount - stamp; stamp = 0; long n = clock.ElapsedMilliseconds; return lag > 16 && lag < 8000 ? n - lag + 8 : n; }
+        int stamp;
+
+        // ---------- start ----------
         void Start()
         {
-            Render(); Activate(); Focus();
-            if (!cfg.Anim) { splash = false; LoadSounds(); return; }
-            Main.Opacity = 0; Gear.Opacity = 0;
+            Style(); Motion(); Render(); Activate(); Focus(); cDown = new Click("click_down", 1); cUp = new Click("click_up", .5);
+            if (!cfg.Anim) { splash = false; hit = Snd("hit_song"); fail = Snd("fail_buzzer"); LoadCustom(cfg.Song); home.Enter(false); return; }
+            back.live = false; homeS.Opacity = 0;
             // prawdziwe zadania startowe, od nich zależy pasek postępu
-            intro = new Intro(new Action[] { () => hit = Snd("hit_song"), () => fail = Snd("fail_buzzer"), () => LoadCustom(cfg.Song), WarmFormulas, () => { OpenSettingsTexts(); UpdateLayout(); } }, Root.ActualWidth > Root.ActualHeight * 1.15);
-            intro.MouseLeftButtonDown += (o, e) => { e.Handled = true; intro.Skip(); };
-            intro.Finished += () =>
-            {
-                splash = false; var dec = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-                To(Main, OpacityProperty, 1, 480, 100, dec); ScaleTo(MainIn, 0.93, 1, 560, 100, new CubicEase { EasingMode = EasingMode.EaseOut }); To(Gear, OpacityProperty, 1, 420, 240);
-            };
-            Root.Children.Add(intro);
+            intro = new Intro(new Action[] { () => hit = Snd("hit_song"), () => fail = Snd("fail_buzzer"), () => LoadCustom(cfg.Song), WarmFormulas, () => { LoadSettings(); set.Measure(new Size(480, 800)); } }, Root.ActualWidth > Root.ActualHeight * 1.15);
+            intro.MouseLeftButtonDown += (o, e) => { e.Handled = true; intro.Skip(); }; intro.Finished += () => { splash = false; back.live = true; back.invalidate(); homeS.Opacity = 1; home.Enter(true); }; Root.Children.Add(intro);
         }
         void WarmFormulas() { var m = new MathView { Width = 200, Height = 200 }; m.Measure(new Size(200, 200)); m.Arrange(new Rect(0, 0, 200, 200)); foreach (var f in Frames.All) m.Show(f.Tex, Colors.White, 20, 0); }
+        void Style() { home.style(cfg.Led, cfg.Big, cfg.Color); home.setRec(cfg.Rec); home.watch.tap = cfg.Big || cfg.Rec ? (Action)null : () => { home.deck.strike(); Press(); home.deck.release(); }; foreach (var d in new[] { home.led, home.watch }) { d.hold = cfg.Rec ? OpenSettings : (Action)null; d.IsHitTestVisible = cfg.Rec || d == home.watch && !cfg.Big; d.Cursor = d == home.watch && home.watch.tap != null ? Cursors.Hand : null; } }
+        void Motion() { home.led.animated = home.watch.animated = home.dome.ambient = home.deck.ambient = set.save.ambient = cfg.Anim; Live(); home.dial.invalidate(); home.dome.invalidate(); home.deck.invalidate(); }
+        void Sound(DomeView d) { d.down = () => { if (cfg.Click) cDown?.Play(); }; d.up = () => { if (cfg.Click) cUp?.Play(); }; }
 
         // ---------- sterowanie ----------
         void Press()
         {
-            long now = clock.ElapsedMilliseconds;           // czas łapany od razu przy wciśnięciu
-            if (splash) { intro?.Skip(); return; }
-            if (Full.Visibility == Visibility.Visible) { ClearFx(); return; }
-            var a = core.Press(now); if (a == Act.None) return;
-            first = false; StopAudio(); ClearFx(); Render();
-            BtnScale.BeginAnimation(ScaleTransform.ScaleXProperty, null); BtnScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            ScaleTo(BtnScale, 0.94, 1, 180, 0, new QuadraticEase { EasingMode = EasingMode.EaseOut });
-            if (a != Act.Stop) return;
-            if (core.Over) { fail?.Play(); if (cfg.Anim) FailFx(); }
-            else if (core.Hit) { PlaySong(cfg.Song); if (cfg.Anim && !cfg.Safe) Celebrate(); }
+            long now = Now(); if (splash) { intro?.Skip(); return; } if (fxIndex >= 0) { ClearFx(true); return; } if (!cfg.Big && cfg.Click) cDown?.Play();
+            var a = core.Press(now); if (a == Act.None) { home.dial.nudge(); home.reset.setHot(true); return; } first = false; StopAudio(); ClearFx(false); Render(); if (a != Act.Stop) return; home.dial.kick.vel = 6;
+            if (core.Over) { fail?.Play(); if (cfg.Anim) { fx.by = home.dial.T + home.dial.cy(); fx.fx0 = home.dial.L + home.dial.getWidth() / 2; fx.fail(); home.dial.nudge(); back.energy = 1; } }
+            else if (core.Hit) { PlaySong(cfg.Song); if (cfg.Anim) { back.energy = 1; if (!cfg.Safe) Celebrate(); } }
         }
-        void ResetAll() { if (splash) { intro?.Skip(); return; } StopAudio(); ClearFx(); core.Reset(); first = false; Render(); }
+        void ResetAll() { if (splash) { intro?.Skip(); return; } StopAudio(); ClearFx(false); core.Reset(); home.reset.doSpin(); Render(); }
+        void Quick(long ms) { bool on = !cfg.Edit && !cfg.Safe; cfg.Target = ms; if (on) { cfg.Edit = true; fx.note("Edit mode włączony, cel " + Core.Sec(ms), true); } cfg.Save(); Render(); }
 
         void Render()
         {
-            var st = core.State; Color col = st == State.Zero ? Green : st == State.Running ? Red : Amber;
-            string head = "BLIND TIMER", res = "0.00 s", hint, main = KeyName(cfg.Bind), rst = KeyName(cfg.Reset); Color hc = Grey; string btn = "START";
-            string edit = cfg.Edit ? $"EDIT MODE: cel {Core.Sec(cfg.Target)} (±{cfg.Tol} ms)\n" : "", safe = cfg.Safe ? $"SAFE MODE: nie przekraczaj {Core.Sec(cfg.Target)}\n" : "";
-            string more = $"{main} lub klik: czas znika i liczy dalej\n{rst} lub RESET: wyzeruj do 0";
-            if (st == State.Zero) hint = safe + edit + (first ? $"Kliknij START albo naciśnij: {main}.\nCzasu nie zobaczysz, dopóki nie zatrzymasz." : "Naciśnij START, liczba zniknie");
-            else if (st == State.Running) { btn = "STOP"; head = "LICZYSZ…"; res = ""; hint = safe + edit + "Czas jest ukryty"; }
+            var d = new InfoCard.Data(); var st = core.State; bool goal = cfg.Edit || cfg.Safe, over = st == State.Stopped && core.Over, ok = st == State.Stopped && core.Hit, hide = false; int[] th = Ui.THEMES[cfg.Color]; string key = KeyName(cfg.Bind), rst = KeyName(cfg.Reset); int ds = DialView.IDLE; string lb = cfg.Edit ? cfg.Safe ? "EDIT + SAFE" : "EDIT MODE" : cfg.Safe ? "SAFE MODE" : "GOTOWY", tm = home.dial.fmt(0);
+            string[] cel = { cfg.Edit ? cfg.Safe ? "Cel i limit" : "Cel" : "Limit", Core.Sec(cfg.Target) }, tl = { "Tolerancja", "±" + cfg.Tol + " ms" }; var best = cfg.Edit && !cfg.Safe ? core.Best(cfg.Target) : null; var hs = core.History; home.setZero(st == State.Zero); for (int i = 0; i < 3; i++) home.chip[i].setHot(goal && cfg.Target == Home.QUICK[i] * 1000L);
+            if (goal) d.metrics = cfg.Edit ? st == State.Zero && best != null ? new[] { cel, tl, new[] { "Rekord", Core.Signed(best.Value) } } : new[] { cel, tl } : new[] { cel };
+            if (st == State.Zero) { d.chips = true; if (!goal) { d.title = "Kliknij albo naciśnij: " + key; d.lines = new[] { new[] { "", !first && hs.Length > 0 && hs[0].StartsWith("0:") ? "Ostatnio: " + Core.Sec(long.Parse(hs[0].Substring(2))) : "Wybierz cel albo graj bez celu." } }; } home.main("play", "START", th[1], th[2], false); }
+            else if (st == State.Running) { ds = DialView.RUN; lb = "LICZYSZ…"; hide = true; d.tint = Ui.CORAL; if (goal) d.lines = new[] { new[] { "eyeoff", "Czas jest ukryty." } }; else { d.title = "Czas jest ukryty"; d.lines = new[] { new[] { "", "Licz w głowie. Zatrzymasz: " + key + "." } }; } home.main("stop", "STOP", Ui.CORAL, Ui.CORAL2, false); }
             else
             {
-                btn = "DALEJ"; res = Core.Format(core.Elapsed); head = "TWÓJ CZAS"; hint = more;
-                if (cfg.Safe && core.Over)
-                {
-                    head = "PRZEKROCZONO!"; hc = Red; btn = "KONIEC";
-                    hint = $"Limit: {Core.Sec(cfg.Target)} | przekroczono o {Core.Sec(Core.TruncDiff(core.Elapsed, cfg.Target))}\n{rst} lub RESET: zagraj od nowa";
-                }
-                else if (cfg.Safe) { head = "BEZPIECZNIE"; hc = Green; res = "???"; hint = $"Limit: {Core.Sec(cfg.Target)}\n" + more; }
-                else if (cfg.Edit)
-                {
-                    long d = Core.TruncDiff(core.Elapsed, cfg.Target); if (core.Hit) { head = "TRAFIONE!"; hc = Green; }
-                    hint = $"Cel: {Core.Sec(cfg.Target)} | różnica: {(d > 0 ? "+" : "")}{d} ms\n" + more;
-                }
+                ds = DialView.STOP; lb = "TWÓJ CZAS"; tm = home.dial.fmt(core.Elapsed); d.tint = Ui.AMBER; string[] go = { "resume", key + ": czas znika i liczy dalej" }, re = { "reset", rst + ": wyzeruj do 0" }; home.main("resume", "DALEJ", Ui.AMBER, Ui.AMBER2, false);
+                if (over) { ds = DialView.OVER; lb = "PRZEKROCZONO!"; d.tint = d.metricCol = Ui.CORAL; d.metrics = new[] { new[] { "Limit", Core.Sec(cfg.Target) }, new[] { "Przekroczono o", Core.Sec(Core.TruncDiff(core.Elapsed, cfg.Target)) } }; d.lines = new[] { new[] { "reset", rst + ": zagraj od nowa" } }; home.main("end", "KONIEC", Ui.CORAL, Ui.CORAL2, true); }
+                else if (cfg.Safe) { ds = DialView.SAFE; lb = "BEZPIECZNIE"; hide = true; tm = home.dial.fmt(0); d.tint = Ui.GREEN; d.metrics = new[] { new[] { "Limit", Core.Sec(cfg.Target) } }; d.lines = new[] { go }; }
+                else if (cfg.Edit) { long df = Core.TruncDiff(core.Elapsed, cfg.Target); if (ok) { ds = DialView.HIT; lb = "TRAFIONE!"; d.tint = Ui.GREEN; } else if (core.NewBest) lb = "NOWY REKORD!"; d.metricCol = ok ? Ui.GREEN : Ui.AMBER; d.metrics = new[] { cel, new[] { "Różnica", Core.Signed(df) } }; d.gauge = true; d.diff = df; d.tol = cfg.Tol; }
+                else d.lines = new[] { go, re };
             }
-            Status.Text = head; Status.Color = hc; Result.Text = res; SetHint(hint); BtnText.Text = btn; Circle.Fill = new SolidColorBrush(col);
-            Result.Foreground = new SolidColorBrush(core.Over && st == State.Stopped ? Red : Green);
-            Color G(byte a) => Color.FromArgb(a, col.R, col.G, col.B);
-            Glow.Fill = new RadialGradientBrush(new GradientStopCollection { new GradientStop(G(70), 0.68), new GradientStop(G(26), 0.82), new GradientStop(G(0), 1) });
+            home.dial.show(ds, lb, tm, hide); home.card.show(d); home.reset.dim = st == State.Zero; home.reset.setHot(over); back.accent(over ? Ui.CORAL : cfg.Big || cfg.Led ? Ui.mix(th[0], unchecked((int)0xFF000000), .2f) : st == State.Running ? Ui.CORAL : st == State.Stopped && !ok && !cfg.Safe ? Ui.AMBER : ok ? th[1] : th[2]);
         }
 
-        void SetHint(string t)
+        // ---------- 1 na 1 ----------
+        void OpenDuel()
         {
-            Hint.Children.Clear();
-            foreach (var l in t.Split('\n')) Hint.Children.Add(new System.Windows.Controls.Viewbox { StretchDirection = System.Windows.Controls.StretchDirection.DownOnly, Height = 23, HorizontalAlignment = HorizontalAlignment.Center,
-                Child = new System.Windows.Controls.TextBlock { Text = l, FontSize = 15.5, Foreground = new SolidColorBrush(Grey) } });
+            if (duel != null || open || splash) return; ClearFx(false); StopAudio(); duel = new Duel(cfg.Edit || cfg.Safe ? cfg.Target : 10000, cfg.Color, new[] { KeyName(cfg.Bind), KeyName(cfg.Bind2) }, cfg.Anim, Sound, Now); duel.exit.tap = CloseDuel; duel.style(cfg.DuelLed); duel.swap.tap = () => { cfg.DuelLed = !cfg.DuelLed; cfg.Save(); duel?.style(cfg.DuelLed); };
+            duel.win = q => { if (!cfg.Anim) return; back.energy = duel.over ? 1 : .5f; if (duel.over) fx.burst(q.L + q.dome.L + q.dome.getWidth() / 2, q.T + q.dome.T + q.dome.cy(), q.dome.radius(), q.th[0], Ui.mix(q.th[0], -1, .5f)); };
+            var dl = duel; duelS = new Scaler(duel, HomeK) { scaled = k => dl.Cache(k * Dpi) }; Root.Children.Insert(Root.Children.IndexOf(setS), duelS); var s = duelS; Fade(s, true); Fade(homeS, false);
         }
+        void CloseDuel() { if (duel == null) return; duel.stop(); duel = null; var s = duelS; duelS = null; fx.clear(); s.IsHitTestVisible = false; Fade(s, false, () => Root.Children.Remove(s)); Fade(homeS, true); Render(); }
+        static readonly Dictionary<UIElement, int> fades = new Dictionary<UIElement, int>();
+        static void Fade(UIElement e, bool show, Action done = null) { fades.TryGetValue(e, out int id); fades[e] = ++id; e.IsHitTestVisible = show; if (show) e.Visibility = Visibility.Visible; double a = show ? 0 : e.Opacity; Anim.Run(show ? 260 : 200, k => { if (fades[e] == id) e.Opacity = show ? a + (1 - a) * Ui.ENTER.getInterpolation(k) : a * (1 - k); }, () => { if (fades[e] != id) return; if (!show) e.Visibility = Visibility.Collapsed; fades.Remove(e); fades[e] = id; done?.Invoke(); }); }
 
         // ---------- efekty ----------
-        void Celebrate()
-        {
-            (cfg.Full ? Full : Square).Visibility = Visibility.Visible; Gear.Visibility = cfg.Full ? Visibility.Collapsed : Visibility.Visible;
-            ShowFrame(0); fxClock.Restart(); fxTimer.Start();
-        }
-        void FxTick()
-        {
-            long t = fxClock.ElapsedMilliseconds, a = 0; int i = 0;
-            while (i < Frames.All.Count && (a += Frames.All[i].Ms) <= t) i++;
-            if (i >= Frames.All.Count) ClearFx(); else if (i != fxIndex) ShowFrame(i);
-        }
+        void Celebrate() { (cfg.Full ? full : square).Visibility = Visibility.Visible; if (!cfg.Full) Burst(); ShowFrame(0); fxClock.Restart(); fxTimer.Start(); }
+        void Burst() => fx.burst(home.fxX, home.fxY, home.fxR, Ui.THEMES[cfg.Color][cfg.Big ? 0 : 1], Ui.THEMES[cfg.Color][2]);
+        void FxTick() { long t = fxClock.ElapsedMilliseconds, a = 0; int i = 0; while (i < Frames.All.Count && (a += Frames.All[i].Ms) <= t) i++; if (i >= Frames.All.Count) ClearFx(true); else if (i != fxIndex) ShowFrame(i); }
         void ShowFrame(int i)
         {
-            bool same = i == fxIndex; fxIndex = i; var f = Frames.All[i]; var box = cfg.Full ? Full : Square; var m = cfg.Full ? FullMath : SquareMath;
-            box.Background = new SolidColorBrush(C(f.Bg));
-            double em = cfg.Full ? f.Size * 1.4 * Math.Min(Root.ActualWidth / 420, Root.ActualHeight / 420) : f.Size * 0.6;
-            m.Show(f.Tex, C(f.Fg), em, f.Glitch ? (same ? m.Shift : (rnd.NextDouble() - 0.5) * 0.24) : 0);
+            bool same = i == fxIndex; fxIndex = i; var f = Frames.All[i]; var box = cfg.Full ? full : square; var m = cfg.Full ? fullM : squareM; box.Background = new SolidColorBrush(C(f.Bg)); double k = homeS.K;
+            if (!cfg.Full) { double z = Math.Max(96, Math.Min(190, home.dial.T + home.dial.topEdge() - 12)) * k; square.Width = square.Height = z; square.CornerRadius = new CornerRadius(20 * k); square.Margin = new Thickness((home.dial.L + home.dial.getWidth() / 2) * k - z / 2, 6 * k, 0, 0); }
+            double em = cfg.Full ? f.Size * 1.4 * Math.Min(Root.ActualWidth / 420, Root.ActualHeight / 420) : f.Size * .62 * k; m.Show(f.Tex, C(f.Fg), em, f.Glitch ? (same ? m.Shift : (rnd.NextDouble() - .5) * .24) : 0);
         }
-        void ClearFx()
-        {
-            fxTimer.Stop(); fxIndex = -1; failRun++; Full.Visibility = Square.Visibility = Fail.Visibility = Visibility.Collapsed; Gear.Visibility = Visibility.Visible;
-            ResultShake.BeginAnimation(TranslateTransform.XProperty, null);
-        }
-        void FailFx()
-        {
-            int run = ++failRun; Fail.BeginAnimation(OpacityProperty, null); Fail.Opacity = 1; Fail.Visibility = Visibility.Visible;
-            ScaleTo(CrossScale, 0.2, 1, 450, 0, new BackEase { Amplitude = 0.9, EasingMode = EasingMode.EaseOut });
-            To(Fail, OpacityProperty, 0, 900, 600, null, () => { if (run == failRun) Fail.Visibility = Visibility.Collapsed; }, 1);
-            var k = new DoubleAnimationUsingKeyFrames();
-            for (int i = 0; i <= 20; i++) k.KeyFrames.Add(new LinearDoubleKeyFrame(18 * Math.Sin(i / 20.0 * 5 * 2 * Math.PI), KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(i * 25))));
-            ResultShake.BeginAnimation(TranslateTransform.XProperty, k);
-        }
+        void ClearFx(bool end) { bool was = fxIndex >= 0; fxTimer.Stop(); fxIndex = -1; full.Visibility = square.Visibility = Visibility.Collapsed; fx.clear(); if (was && end && cfg.Full) Burst(); }
 
         // ---------- dźwięk ----------
-        void LoadSounds() { hit = Snd("hit_song"); fail = Snd("fail_buzzer"); LoadCustom(cfg.Song); }
         static SoundPlayer Snd(string n)
         {
             try
@@ -241,7 +165,7 @@ namespace Mob.BlindTimer
         {
             if (customPath == path && custom != null) return; custom?.Close(); custom = null; customPath = path;
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
-            var m = new MediaPlayer(); m.MediaFailed += (o, e) => { if (custom == m) { custom = null; hit?.Play(); } };
+            var m = new MediaPlayer(); m.MediaEnded += (o, e) => Testing(false); m.MediaFailed += (o, e) => { if (custom == m) { custom = null; hit?.Play(); } };
             m.Open(new Uri(path)); custom = m;
         }
         void PlaySong(string path)
@@ -249,38 +173,30 @@ namespace Mob.BlindTimer
             StopAudio(); LoadCustom(path);
             if (custom != null) { custom.Position = TimeSpan.Zero; custom.Play(); } else hit?.Play();
         }
-        void StopAudio() { hit?.Stop(); fail?.Stop(); custom?.Stop(); }
+        void StopAudio() { Testing(false); hit?.Stop(); fail?.Stop(); custom?.Stop(); }
+
+        void Testing(bool on) { if (testing == on) return; testing = on; set.test.busy = on; set.test.text = on ? "Zatrzymaj" : "Odtwórz test"; set.test.invalidate(); }
 
         // ---------- klawisze ----------
+        string heldKey; DomeView heldDome;
         static Key Real(KeyEventArgs e) => e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
         void OnKey(object o, KeyEventArgs e)
         {
-            var k = Real(e);
-            if (binding != null) { e.Handled = true; if (k == Key.Escape) EndBinding(null); else EndBinding("K:" + k); return; }
-            if (k == Key.System || (k == Key.F4 && Keyboard.Modifiers == ModifierKeys.Alt)) return;
-            if (Settings.Visibility == Visibility.Visible)
-            {
-                if (k == Key.Escape) { e.Handled = true; CloseSettings(); }
-                else if (k == Key.Enter) { e.Handled = true; if (SaveSettings()) CloseSettings(); }
-                return;
-            }
-            if (Trigger("K:" + k, e.IsRepeat)) { e.Handled = true; return; }
-            if (k == Key.F11 && !e.IsRepeat) { e.Handled = true; ToggleFullscreen(); }
-            else if (k == Key.Escape && !e.IsRepeat) { e.Handled = true; if (fxIndex >= 0) ClearFx(); else if (fullscreen) ToggleFullscreen(); }
+            stamp = e.Timestamp; var k = Real(e); if (binding != null) { e.Handled = true; EndBind(k == Key.Escape ? null : "K:" + k); return; } if (k == Key.System || k == Key.F4 && Keyboard.Modifiers == ModifierKeys.Alt) return;
+            if (k == Key.F11) { e.Handled = true; if (!e.IsRepeat) ToggleFullscreen(); return; }
+            if (open) { if (k == Key.Escape) { e.Handled = true; CloseSettings(); } else if (k == Key.Enter) { e.Handled = true; if (SaveSettings()) CloseSettings(); } return; }
+            if (k == Key.Escape) { e.Handled = true; if (e.IsRepeat || splash) return; if (duel != null) CloseDuel(); else if (fxIndex >= 0) ClearFx(true); else if (cfg.Rec) OpenSettings(); else if (fullscreen) ToggleFullscreen(); return; }
+            if (Trigger("K:" + k, e.IsRepeat)) e.Handled = true;
         }
-        void OnMouse(object o, MouseButtonEventArgs e)
-        {
-            if (e.ChangedButton == MouseButton.Left) { if (binding != null) { EndBinding(null); e.Handled = true; } return; }
-            string n = "M:" + e.ChangedButton;
-            if (binding != null) { e.Handled = true; EndBinding(n); return; }
-            if (Settings.Visibility != Visibility.Visible && Trigger(n, false)) e.Handled = true;
-        }
+        void OnMouse(object o, MouseButtonEventArgs e) { stamp = e.Timestamp; if (e.ChangedButton == MouseButton.Left) { if (binding != null) { EndBind(null); e.Handled = true; } return; } string n = "M:" + e.ChangedButton; if (binding != null) { e.Handled = true; EndBind(n); return; } if (!open && Trigger(n, false)) e.Handled = true; }
+        readonly Dictionary<string, Action> lifts = new Dictionary<string, Action>();
         bool Trigger(string n, bool repeat)
         {
-            if (n == cfg.Bind) { if (!repeat) Press(); return true; }
-            if (n == cfg.Reset) { if (!repeat) ResetAll(); return true; }
-            return false;
+            if (duel != null) { int p = n == cfg.Bind ? 0 : n == cfg.Bind2 ? 1 : -1; if (p < 0) return n == cfg.Reset; if (repeat) return true; var d = duel.s[p].dome; d.strike(); duel.press(p); lifts[n] = d.release; return true; }
+            if (n == cfg.Bind) { if (!repeat) { if (!splash && fxIndex < 0) { home.strike(); lifts[n] = home.release; } Press(); } return true; }
+            if (n == cfg.Reset) { if (!repeat) ResetAll(); return true; } return false;
         }
+        void Lift(string n) { if (n == null) { foreach (var a in lifts.Values) a(); lifts.Clear(); } else if (lifts.TryGetValue(n, out var a)) { lifts.Remove(n); a(); } }
         static readonly Dictionary<string, string> Names = new Dictionary<string, string>
         {
             ["K:Space"] = "Spacja", ["K:Return"] = "Enter", ["K:Back"] = "Backspace", ["K:LeftShift"] = "Lewy Shift", ["K:RightShift"] = "Prawy Shift", ["K:LeftCtrl"] = "Lewy Ctrl", ["K:RightCtrl"] = "Prawy Ctrl",
@@ -297,62 +213,27 @@ namespace Mob.BlindTimer
         }
 
         // ---------- ustawienia ----------
-        void OpenSettings()
+        void OpenSettings() { if (splash || open || duel != null) return; Lift(null); StopAudio(); ClearFx(false); LoadSettings(); open = true; Live(); set.Top(); Fade(setS, true); }
+        void LoadSettings()
         {
-            if (splash) return; StopAudio(); ClearFx(); OpenSettingsTexts(); Settings.Visibility = Visibility.Visible;
+            set.edit.init(cfg.Edit); set.safe.init(cfg.Safe); set.anim.init(cfg.Anim); set.full.init(cfg.Full); set.full.setEnabled(cfg.Anim); set.rec.init(cfg.Rec); set.click.init(cfg.Click); set.target.ed.Text = (cfg.Target / 1000.0).ToString("0.00", CultureInfo.InvariantCulture); set.tol.ed.Text = cfg.Tol.ToString(); set.look(cfg.Led, cfg.Big, cfg.Color); nBind = cfg.Bind; nBind2 = cfg.Bind2; nReset = cfg.Reset; nSong = cfg.Song; binding = null; Keys(); Results(); set.Preview();
         }
-        void OpenSettingsTexts()
+        void Keys() { set.k1.show(KeyName(nBind), binding == "main"); set.k2.show(KeyName(nReset), binding == "reset"); set.k3.show(KeyName(nBind2), binding == "p2"); set.song.Text = string.IsNullOrEmpty(nSong) ? "Math edit (domyślna)" : System.IO.Path.GetFileName(nSong); }
+        void Results()
         {
-            SwEdit.IsChecked = cfg.Edit; SwSafe.IsChecked = cfg.Safe; SwAnim.IsChecked = cfg.Anim; SwFull.IsChecked = cfg.Full;
-            TbTarget.Text = (cfg.Target / 1000.0).ToString("0.00", CultureInfo.InvariantCulture); TbTol.Text = cfg.Tol.ToString();
-            newBind = cfg.Bind; newReset = cfg.Reset; newSong = cfg.Song; binding = null; Err.Visibility = Visibility.Collapsed;
-            SettingsTexts(); TolText();
+            sure = false; set.wipe.text = "Wyczyść wyniki"; var h = core.History; var b = core.Best(cfg.Target); string s = b != null ? "Rekord dla " + Core.Sec(cfg.Target) + ":  " + Core.Signed(b.Value) + "\n" : ""; s += h.Length == 0 ? "Tu pojawią się Twoje ostatnie próby." : "Ostatnie próby:";
+            for (int i = 0; i < Math.Min(5, h.Length); i++) { var q = h[i].Split(':'); if (q.Length < 2 || !long.TryParse(q[0], out var t) || !long.TryParse(q[1], out var ms)) continue; s += "\n" + (i + 1) + ".  " + Core.Sec(ms) + (t > 0 ? "   (cel " + Core.Sec(t) + ", " + Core.Signed(Core.TruncDiff(ms, t)) + ")" : ""); } set.res.Text = s; set.wipe.IsEnabled = h.Length > 0 || cfg.Best.Count > 0; set.wipe.invalidate();
         }
-        void SettingsTexts()
+        void Bind(string w) { binding = w; Keyboard.ClearFocus(); Focus(); Keys(); }
+        void EndBind(string n)
         {
-            string P = "Naciśnij przycisk…"; Brush on = new SolidColorBrush(C("#7A5A1E")), off = new SolidColorBrush(C("#2A2A33"));
-            BindMain.Content = Short(binding == "main" ? P : KeyName(newBind)); BindReset.Content = Short(binding == "reset" ? P : KeyName(newReset));
-            BindMain.Background = binding == "main" ? on : off; BindReset.Background = binding == "reset" ? on : off;
-            BindInfo.Text = binding != null ? "Klawisz albo środkowy, prawy lub boczny przycisk myszy. Esc anuluje." : "Kliknij pole i naciśnij klawisz. Lewy przycisk myszy działa zawsze.";
-            SongLabel.Text = "Piosenka: " + (string.IsNullOrEmpty(newSong) ? "Math edit (domyślna)" : Path.GetFileName(newSong));
+            string w = binding; binding = null; if (n != null) { bool taken = w != "main" && n == nBind || w != "reset" && n == nReset || w != "p2" && n == nBind2; if (taken) fx.note("Ten przycisk jest już zajęty"); else if (n == "K:F11") fx.note("F11 włącza pełny ekran"); else if (w == "main") nBind = n; else if (w == "reset") nReset = n; else nBind2 = n; } Keys();
         }
-        static string Short(string n) => n.Replace("przycisk myszy", "myszy");
-        bool Parse(out long target, out long tol)
-        {
-            tol = 0; target = 0;
-            if (!double.TryParse(TbTarget.Text.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var d) || d < 0.01 || d > 36000) return false;
-            target = (long)Math.Round(d * 1000);
-            if (!long.TryParse(TbTol.Text.Trim(), out tol)) tol = 10; tol = Math.Max(0, Math.Min(1000, tol)); return true;
-        }
-        void TolText()
-        {
-            if (TolInfo == null) return; if (!Parse(out var t, out var o)) { TolInfo.Text = "Wpisz poprawny czas, np. 1.00"; return; }
-            long k = o / 10 * 10; TolInfo.Text = k == 0 ? $"Trafienie: dokładnie {Core.Sec(t)}" : $"Trafienie: od {Core.Sec(Math.Max(0, t - k))} do {Core.Sec(t + k)} (10 ms = 0.01 s)";
-        }
-        void Error(string m) { Err.Text = m; Err.Visibility = Visibility.Visible; }
-        void StartBinding(string w) { binding = w; Keyboard.ClearFocus(); Focus(); SettingsTexts(); }
-        void EndBinding(string n)
-        {
-            string w = binding; binding = null; Err.Visibility = Visibility.Collapsed;
-            if (n != null)
-            {
-                if (n == (w == "main" ? newReset : newBind)) Error("Ten przycisk jest już zajęty. Wybierz inny.");
-                else if (n == "K:F11") Error("F11 włącza pełny ekran. Wybierz inny.");
-                else if (w == "main") newBind = n; else newReset = n;
-            }
-            SettingsTexts();
-        }
-        void Pick()
-        {
-            var d = new Microsoft.Win32.OpenFileDialog { Title = "Wybierz piosenkę", Filter = "Muzyka|*.mp3;*.wav;*.m4a;*.wma;*.aac;*.flac|Wszystkie pliki|*.*" };
-            if (d.ShowDialog(this) == true) { newSong = d.FileName; SettingsTexts(); }
-        }
+        void Pick() { var d = new Microsoft.Win32.OpenFileDialog { Title = "Wybierz piosenkę", Filter = "Muzyka|*.mp3;*.wav;*.m4a;*.wma;*.aac;*.flac|Wszystkie pliki|*.*" }; if (d.ShowDialog(this) == true) { StopAudio(); nSong = d.FileName; Keys(); } }
         bool SaveSettings()
         {
-            if (!Parse(out var t, out var o)) { Error("Wpisz poprawny czas, np. 1.00"); return false; }
-            cfg.Target = t; cfg.Tol = o; cfg.Edit = SwEdit.IsChecked == true; cfg.Safe = SwSafe.IsChecked == true; cfg.Anim = SwAnim.IsChecked == true; cfg.Full = SwFull.IsChecked == true;
-            cfg.Bind = newBind; cfg.Reset = newReset; cfg.Song = newSong; cfg.Save(); return true;
+            if (!set.Parse(out var t, out var o)) { fx.note("Wpisz poprawny czas, np. 1.00"); return false; } bool toRec = set.rec.on && !cfg.Rec; cfg.Target = t; cfg.Tol = o; cfg.Edit = set.edit.on; cfg.Safe = set.safe.on; cfg.Anim = set.anim.on; cfg.Full = set.full.on; cfg.Rec = set.rec.on; cfg.Click = set.click.on; cfg.Led = set.uiLed; cfg.Big = set.uiBig; cfg.Color = set.uiColor; cfg.Bind = nBind; cfg.Bind2 = nBind2; cfg.Reset = nReset; cfg.Song = nSong; cfg.Save(); Style(); Motion(); if (toRec) fx.note("Esc albo przytrzymanie wyświetlacza: ustawienia", true); return true;
         }
-        void CloseSettings() { binding = null; StopAudio(); LoadCustom(cfg.Song); Settings.Visibility = Visibility.Collapsed; Keyboard.ClearFocus(); Focus(); Render(); }
+        void CloseSettings() { binding = null; StopAudio(); LoadCustom(cfg.Song); open = false; Live(); Fade(setS, false); Keyboard.ClearFocus(); Focus(); Render(); }
     }
 }

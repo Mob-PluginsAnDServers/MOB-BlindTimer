@@ -7,34 +7,6 @@ using System.Windows.Media;
 
 namespace Mob.BlindTimer
 {
-    /// <summary>Tekst z odstępami między literami (WPF nie ma letter-spacing).</summary>
-    public class TrackedText : FrameworkElement
-    {
-        static DependencyProperty P<T>(string n, T d) => DependencyProperty.Register(n, typeof(T), typeof(TrackedText),
-            new FrameworkPropertyMetadata(d, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
-        public static readonly DependencyProperty TextProperty = P("Text", ""), SizeProperty = P("Size", 16.0),
-            TrackingProperty = P("Tracking", 0.0), ColorProperty = P("Color", Colors.White);
-        public string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
-        public double Size { get => (double)GetValue(SizeProperty); set => SetValue(SizeProperty, value); }
-        public double Tracking { get => (double)GetValue(TrackingProperty); set => SetValue(TrackingProperty, value); }
-        public Color Color { get => (Color)GetValue(ColorProperty); set => SetValue(ColorProperty, value); }
-
-        IEnumerable<FormattedText> Glyphs() => Text.Select(c => new FormattedText(c.ToString(), CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface((FontFamily)GetValue(System.Windows.Documents.TextElement.FontFamilyProperty), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
-            Size, new SolidColorBrush(Color), VisualTreeHelper.GetDpi(this).PixelsPerDip));
-        protected override Size MeasureOverride(Size a)
-        {
-            double w = 0, h = 0;
-            foreach (var g in Glyphs()) { w += g.WidthIncludingTrailingWhitespace + Tracking; h = Math.Max(h, g.Height); }
-            return new Size(Math.Max(0, w - Tracking), h);
-        }
-        protected override void OnRender(DrawingContext dc)
-        {
-            double x = 0;
-            foreach (var g in Glyphs()) { dc.DrawText(g, new Point(x, 0)); x += g.WidthIncludingTrailingWhitespace + Tracking; }
-        }
-    }
-
     /// <summary>Rysuje wzór matematyczny jako wektor (składnia podobna do TeX-a), idealnie ostry w każdym rozmiarze.</summary>
     public class MathView : FrameworkElement
     {
@@ -80,9 +52,9 @@ namespace Mob.BlindTimer
         class Tex
         {
             static readonly Uri Pack = new Uri("pack://application:,,,/");
-            static Typeface F(string n, bool it = false) => new Typeface(new FontFamily(Pack, "./assets/fonts/#" + n), it ? FontStyles.Italic : FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-            static readonly Typeface Main = F("KaTeX_Main"), Ital = F("KaTeX_Math", true), Big = F("KaTeX_Size2");
-            static readonly Dictionary<string, (string t, Typeface f)> Sym = new Dictionary<string, (string, Typeface)>
+            static System.Windows.Media.Typeface F(string n, bool it = false) => new System.Windows.Media.Typeface(new FontFamily(Pack, "./assets/fonts/#" + n), it ? FontStyles.Italic : FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+            static readonly System.Windows.Media.Typeface Main = F("KaTeX_Main"), Ital = F("KaTeX_Math", true), Big = F("KaTeX_Size2");
+            static readonly Dictionary<string, (string t, System.Windows.Media.Typeface f)> Sym = new Dictionary<string, (string, System.Windows.Media.Typeface)>
             {
                 ["pi"] = ("π", Ital), ["theta"] = ("θ", Ital), ["vartheta"] = ("ϑ", Ital), ["delta"] = ("δ", Ital), ["partial"] = ("∂", Main),
                 ["Pi"] = ("Π", Main), ["Sigma"] = ("Σ", Main), ["infty"] = ("∞", Main), ["dots"] = ("…", Main), ["approx"] = ("≈", Main),
@@ -90,7 +62,7 @@ namespace Mob.BlindTimer
             readonly string s; int i;
             public Tex(string src) { s = src; }
 
-            static Box Glyph(string t, Typeface f, double size = 1)
+            static Box Glyph(string t, System.Windows.Media.Typeface f, double size = 1)
             {
                 var ft = new FormattedText(t, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, f, 100, Brushes.White, 1);
                 var g = ft.BuildGeometry(new Point(0, -ft.Baseline)); var ink = g.Bounds;

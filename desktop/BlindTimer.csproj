@@ -13,7 +13,7 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
     <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
-    <Version>2.0.0</Version>
+    <Version>3.0.0</Version>
     <Company>MOB</Company>
     <Product>MOB Blind Timer</Product>
     <AssemblyTitle>MOB Blind Timer</AssemblyTitle>
@@ -23,6 +23,6 @@
     <DefineConstants>$(DefineConstants);SHOTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <Resource Include="assets\logo.png;assets\*.mp4;assets\*.wav;assets\icon.ico;assets\fonts\*.ttf;assets\fonts\*.txt" />
+    <Resource Include="assets\logo.png;assets\head.png;assets\*.mp4;assets\*.wav;assets\icon.ico;assets\fonts\*.ttf;assets\fonts\*.txt" />
   </ItemGroup>
 </Project>

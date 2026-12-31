@@ -9,10 +9,11 @@ namespace Mob.BlindTimer
     {
         public bool Edit, Safe, Anim = true, Full = true;
         public long Target = 1000, Tol = 10;
-        public string Bind = "K:Space", Reset = "K:R", Song = "";
+        public string Bind = "K:Space", Reset = "K:R", Bind2 = "K:Return", Song = "", History = "";
+        public bool Led = true, DuelLed = true, Big = true, Rec, Click = true; public int Color; public readonly Dictionary<long, long> Best = new Dictionary<long, long>();
         public double W, H, X = double.NaN, Y = double.NaN; public bool Max;
-        public static string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MOB-BlindTimer");
-        static string FilePath => Path.Combine(Dir, "ustawienia.txt");
+        public static string Dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MOB-BlindTimer");
+        static string FilePath => System.IO.Path.Combine(Dir, "ustawienia.txt");
 
         public static Config Load()
         {
@@ -30,6 +31,9 @@ namespace Mob.BlindTimer
                         case "target": if (long.TryParse(v, out var t) && t > 0) c.Target = t; break;
                         case "tol": if (long.TryParse(v, out var o)) c.Tol = Math.Max(0, Math.Min(1000, o)); break;
                         case "bind": c.Bind = v; break; case "reset": c.Reset = v; break; case "song": c.Song = v; break;
+                        case "led": c.Led = v == "1"; break; case "duelled": c.DuelLed = v == "1"; break; case "big": c.Big = v == "1"; break; case "rec": c.Rec = v == "1"; break; case "click": c.Click = v == "1"; break; case "bind2": c.Bind2 = v; break;
+                        case "color": if (int.TryParse(v, out var q)) c.Color = Math.Max(0, Math.Min(4, q)); break; case "history": c.History = v; break;
+                        case "best": var z = v.Split(':'); if (z.Length == 2 && long.TryParse(z[0], out var b1) && long.TryParse(z[1], out var b2)) c.Best[b1] = b2; break;
                         case "w": c.W = D(); break; case "h": c.H = D(); break; case "x": c.X = D(); break; case "y": c.Y = D(); break;
                         case "max": c.Max = v == "1"; break;
                     }
@@ -44,8 +48,10 @@ namespace Mob.BlindTimer
             try
             {
                 Directory.CreateDirectory(Dir);
-                File.WriteAllLines(FilePath, new List<string> { "edit=" + B(Edit), "safe=" + B(Safe), "anim=" + B(Anim), "full=" + B(Full),
-                    "target=" + Target, "tol=" + Tol, "bind=" + Bind, "reset=" + Reset, "song=" + Song, "w=" + N(W), "h=" + N(H), "x=" + N(X), "y=" + N(Y), "max=" + B(Max) });
+                var all = new List<string> { "edit=" + B(Edit), "safe=" + B(Safe), "anim=" + B(Anim), "full=" + B(Full),
+                    "target=" + Target, "tol=" + Tol, "bind=" + Bind, "reset=" + Reset, "song=" + Song, "w=" + N(W), "h=" + N(H), "x=" + N(X), "y=" + N(Y), "max=" + B(Max),
+                    "led=" + B(Led), "duelled=" + B(DuelLed), "big=" + B(Big), "rec=" + B(Rec), "click=" + B(Click), "bind2=" + Bind2, "color=" + Color, "history=" + History };
+                foreach (var b in Best) all.Add("best=" + b.Key + ":" + b.Value); File.WriteAllLines(FilePath, all);
             }
             catch { }
         }
@@ -57,7 +63,7 @@ namespace Mob.BlindTimer
     /// <summary>Logika timera, taka sama jak w wersji v8_2 na telefon.</summary>
     public class Core
     {
-        readonly Config c; public State State; public long Elapsed; long t0;
+        readonly Config c; public State State; public long Elapsed; public long t0; public bool Resumed, NewBest;
         public Core(Config cfg) { c = cfg; }
         public static long TruncDiff(long a, long b) => (a / 10 - b / 10) * 10;
         public bool Over => c.Safe && Elapsed / 10 > c.Target / 10;
@@ -66,17 +72,30 @@ namespace Mob.BlindTimer
         {
             switch (State)
             {
-                case State.Zero: t0 = now; State = State.Running; return Act.Start;
-                case State.Running: Elapsed = now - t0; State = State.Stopped; return Act.Stop;
-                default: if (Over) return Act.None; t0 = now - Elapsed; State = State.Running; return Act.Resume;
+                case State.Zero: Resumed = NewBest = false; t0 = now; State = State.Running; return Act.Start;
+                case State.Running: Elapsed = now - t0; State = State.Stopped; Record(); return Act.Stop;
+                default: if (Over) return Act.None; Resumed = true; NewBest = false; t0 = now - Elapsed; State = State.Running; return Act.Resume;
             }
         }
+        public string[] History => c.History.Length == 0 ? new string[0] : c.History.Split(';');
+        public long? Best(long t) => c.Best.TryGetValue(t, out var b) ? b : (long?)null;
+        /// <summary>Zapis próby. W safe mode nic, bo lista zdradzałaby ukryty czas. Po DALEJ też nie, bo to już nie jest czysta próba.</summary>
+        void Record()
+        {
+            NewBest = false; if (c.Safe || Resumed) return; long t = c.Edit ? c.Target : 0; var l = new List<string>(History); l.Insert(0, t + ":" + Elapsed / 10 * 10); if (l.Count > 10) l.RemoveRange(10, l.Count - 10); c.History = string.Join(";", l);
+            if (c.Edit) { long d = TruncDiff(Elapsed, t); var was = Best(t); if (Math.Abs(d) <= 1000 && (was == null || Math.Abs(d) < Math.Abs(was.Value))) { c.Best[t] = d; NewBest = was != null; } }
+        }
+        public void Clear() { c.History = ""; c.Best.Clear(); c.Save(); }
         public void Reset() { State = State.Zero; Elapsed = 0; }
         public static string Format(long ms)
         {
             long cs = ms / 10, s = cs / 100, m = s / 60; cs %= 100;
             return m > 0 ? $"{m}:{s % 60:00}.{cs:00}" : $"{s}.{cs:00} s";
         }
+        /// <summary>Czas jak na wyświetlaczu LED: minuty, sekundy, setne.</summary>
+        public static string Led(long ms) { long cs = ms / 10, s = cs / 100; return $"{s / 60 % 100:00}:{s % 60:00}:{cs % 100:00}"; }
+        public static string Clock(long ms) => Format(ms).Replace(" s", "");
+        public static string Signed(long d) => (d > 0 ? "+" : d < 0 ? "−" : "") + Math.Abs(d) + " ms";
         public static string Sec(long ms) => $"{ms / 1000}.{ms % 1000 / 10:00} s";
     }
 

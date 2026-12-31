@@ -16,7 +16,7 @@ namespace Mob.BlindTimer
         const double UiIn = 3.35, BarA = 3.75, BarB = 6.15, Limit = 15;
         public event Action Finished;
         readonly MediaElement film = new MediaElement { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close, Stretch = Stretch.UniformToFill, IsMuted = true, ScrubbingEnabled = false };
-        readonly Ui ui; readonly List<Action> jobs; readonly int total; int done; bool filmOk = true, opened, playing, leaving, skip; double shown;
+        readonly Overlay ui; readonly List<Action> jobs; readonly int total; int done; bool filmOk = true, opened, playing, leaving, skip; double shown;
         readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch(), life = System.Diagnostics.Stopwatch.StartNew(); double offset;
         readonly ScaleTransform zoom = new ScaleTransform(1, 1); readonly bool wide;
         public double Time => offset + clock.Elapsed.TotalSeconds;
@@ -25,7 +25,7 @@ namespace Mob.BlindTimer
         public Intro(IEnumerable<Action> work, bool wide)
         {
             this.wide = wide; jobs = new List<Action>(work); total = jobs.Count + 1; Background = new SolidColorBrush(Color.FromRgb(1, 2, 6)); ClipToBounds = true; Cursor = System.Windows.Input.Cursors.Hand;
-            RenderTransform = zoom; RenderTransformOrigin = new Point(.5, .5); film.Opacity = 0; Children.Add(film); ui = new Ui(this); Children.Add(ui);
+            RenderTransform = zoom; RenderTransformOrigin = new Point(.5, .5); film.Opacity = 0; Children.Add(film); ui = new Overlay(this); Children.Add(ui);
             film.MediaOpened += (o, e) => { if (!opened) { opened = true; done++; } playing = true; film.Opacity = 1; offset = 0; clock.Restart(); };
             film.MediaFailed += (o, e) => NoFilm();
             Loaded += (o, e) =>
@@ -40,7 +40,7 @@ namespace Mob.BlindTimer
         }
         static string Extract(string name)
         {
-            string dir = Path.Combine(Path.GetTempPath(), "MOB-BlindTimer"), p = Path.Combine(dir, "v2_" + name); Directory.CreateDirectory(dir);
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "MOB-BlindTimer"), p = System.IO.Path.Combine(dir, "v2_" + name); Directory.CreateDirectory(dir);
             using (var r = Application.GetResourceStream(new Uri("assets/" + name, UriKind.Relative)).Stream)
             {
                 if (File.Exists(p) && new FileInfo(p).Length == r.Length) return p;
@@ -81,15 +81,16 @@ namespace Mob.BlindTimer
         static Color Al(Color c, double a) => Color.FromArgb((byte)(255 * Cl(a)), c.R, c.G, c.B);
         static SolidColorBrush Br(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
-        class Ui : FrameworkElement
+        class Overlay : FrameworkElement
         {
             static readonly Color Green = Color.FromRgb(0, 255, 163), Cyan = Color.FromRgb(0, 194, 255), White = Colors.White, Soft = Color.FromRgb(213, 222, 255);
+            static readonly System.Windows.Media.Typeface head = new System.Windows.Media.Typeface(new FontFamily(new Uri("pack://application:,,,/assets/fonts/"), "./#MOB Display"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal); ImageSource logo;
             const int Seg = 24; readonly Intro I; readonly string[] msg = { "Inicjalizacja systemów…", "Przygotowywanie środowiska…", "Ładowanie zasobów…", "Synchronizacja danych…", "Już prawie gotowe…", "Gotowe" };
             int cur = -1, prev = -1; double curT, last; readonly Random rnd = new Random(5); readonly double[][] sp = new double[26][];
-            public Ui(Intro i) { I = i; for (int k = 0; k < sp.Length; k++) sp[k] = new double[6]; }
+            public Overlay(Intro i) { I = i; for (int k = 0; k < sp.Length; k++) sp[k] = new double[6]; }
             FormattedText T(string s, double z, FontWeight w, Color c)
             {
-                var f = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI Variable Display, Segoe UI"), FontStyles.Normal, w, FontStretches.Normal), z, Br(c), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                var f = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, w == FontWeights.Bold ? head : new System.Windows.Media.Typeface(new FontFamily("Segoe UI Variable Display, Segoe UI"), FontStyles.Normal, w, FontStretches.Normal), z, Br(c), VisualTreeHelper.GetDpi(this).PixelsPerDip);
                 return f;
             }
             /// <summary>Poświata prostokąta złożona z gradientów, więc ostra i szybka w każdej skali.</summary>
@@ -111,6 +112,13 @@ namespace Mob.BlindTimer
                 }
                 double pw = land ? Math.Min(w - 80 * s, 640 * s) : Math.Min(w - 40 * s, 420 * s), ph = 100 * s, bot = h - (land ? 28 : 40) * s; var rc = new Rect((w - pw) / 2, bot - ph, pw, ph);
                 var bar = new Rect(rc.X + 22 * s, rc.Y + 63 * s, pw - 44 * s, 12 * s); double breathe = .5 + .5 * Math.Sin(t * 2.6);
+                if (!I.filmOk)
+                {
+                    // bez filmu: logo wjeżdża w świetle, więc ekran nigdy nie jest pusty
+                    if (logo == null) logo = Brand.Img("logo.png", 640); double k0 = Out((t - UiIn) / .9), area = rc.Y - (land ? 100 : 120) * s, z0 = Math.Min(area * .74, w * .56), cx = w / 2, cy = area * .54, zz = (.82 + .18 * k0 + .008 * breathe);
+                    var gl = new RadialGradientBrush(new GradientStopCollection { new GradientStop(Al(Mix(Green, Cyan, .6), .42 * k0), 0), new GradientStop(Al(Mix(Green, Cyan, .6), .14 * k0), .55), new GradientStop(Al(Cyan, 0), 1) }); gl.Freeze(); dc.DrawEllipse(gl, null, new Point(cx, cy), z0 * 1.15, z0 * 1.15);
+                    dc.PushOpacity(k0); dc.PushTransform(new ScaleTransform(zz, zz, cx, cy)); dc.PushClip(new RectangleGeometry(new Rect(cx - z0 / 2, cy - z0 / 2, z0, z0), z0 * .2, z0 * .2)); dc.DrawImage(logo, new Rect(cx - z0 / 2, cy - z0 / 2, z0, z0)); dc.Pop(); dc.Pop(); dc.Pop();
+                }
                 // tytuł
                 const string N = "BLIND TIMER"; double z = 40 * s, tr = z * .2, tw = -tr; foreach (char ch in N) tw += T(ch.ToString(), z, FontWeights.Bold, White).WidthIncludingTrailingWhitespace + tr;
                 if (tw > w * .88) { double k = w * .88 / tw; z *= k; tr *= k; tw *= k; }
