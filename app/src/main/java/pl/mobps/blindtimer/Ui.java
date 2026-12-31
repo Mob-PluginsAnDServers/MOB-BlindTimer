@@ -106,6 +106,7 @@ final class Ui {
             case "folder": q.moveTo(3.5f, 18.5f); q.lineTo(3.5f, 5.5f); q.lineTo(9.5f, 5.5f); q.lineTo(11.5f, 8); q.lineTo(20.5f, 8); q.lineTo(20.5f, 18.5f); q.close(); break;
             case "eyeoff": q.moveTo(3.5f, 10); q.cubicTo(8, 16.2f, 16, 16.2f, 20.5f, 10); q.moveTo(7, 13.2f); q.lineTo(5.4f, 15.8f); q.moveTo(12, 14.7f); q.lineTo(12, 17.8f); q.moveTo(17, 13.2f); q.lineTo(18.6f, 15.8f); break;
             case "check": q.moveTo(5, 12.5f); q.lineTo(10, 17.2f); q.lineTo(19, 7.2f); break;
+            case "led": q.addRoundRect(2.5f, 6.5f, 21.5f, 17.5f, 2.5f, 2.5f, Path.Direction.CW); q.moveTo(7, 10); q.lineTo(7, 14); q.moveTo(12, 10.4f); q.lineTo(12.01f, 10.4f); q.moveTo(12, 13.6f); q.lineTo(12.01f, 13.6f); q.moveTo(17, 10); q.lineTo(17, 14); break;
             case "cam": q.addRoundRect(3, 6.5f, 15, 17.5f, 2.5f, 2.5f, Path.Direction.CW); q.moveTo(15, 10.8f); q.lineTo(20.8f, 7.6f); q.lineTo(20.8f, 16.4f); q.lineTo(15, 13.2f); break;
             case "sound": q.moveTo(4, 9.5f); q.lineTo(7.5f, 9.5f); q.lineTo(12, 5.5f); q.lineTo(12, 18.5f); q.lineTo(7.5f, 14.5f); q.lineTo(4, 14.5f); q.close(); q.addArc(10.5f, 8, 17, 16, -50, 100); q.addArc(9, 5, 21, 19, -48, 96); break;
             case "trash": q.moveTo(4.5f, 7); q.lineTo(19.5f, 7); q.moveTo(9.5f, 7); q.lineTo(9.5f, 4); q.lineTo(14.5f, 4); q.lineTo(14.5f, 7); q.moveTo(6.5f, 7); q.lineTo(7.5f, 20); q.lineTo(16.5f, 20); q.lineTo(17.5f, 7); break;
