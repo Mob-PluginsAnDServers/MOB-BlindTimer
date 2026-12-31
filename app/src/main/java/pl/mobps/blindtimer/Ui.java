@@ -7,6 +7,10 @@ import android.view.animation.PathInterpolator;
 
 /** System wizualny MOB BlindTimer: kolory, typografia, krzywe ruchu i wspólne sposoby rysowania. */
 final class Ui {
+    /** Kolory do wyboru: światło LED i kopuły, a potem gradient stopera i klasycznego przycisku. */
+    static final int[][] THEMES = {{0xFF35FF4A, 0xFF00FFA3, 0xFF00C2FF}, {0xFF22B4FF, 0xFF2FC0FF, 0xFF5B7BFF}, {0xFFA768FF, 0xFFB583FF, 0xFF6E7BFF}, {0xFFFF4DBE, 0xFFFF6CC9, 0xFFB46CFF}, {0xFFFF9420, 0xFFFFBE4D, 0xFFFF7A3D}};
+    static final String[] THEME_NAMES = {"Zielony", "Niebieski", "Fioletowy", "Różowy", "Pomarańczowy"};
+
     private Ui() { }
     // głębia
     static final int INK = 0xFF04060B, GRAPHITE = 0xFF0D121C, PANEL = 0xFF141B29, PANEL_HI = 0xFF1C2536, LINE = 0xFF2A3548;

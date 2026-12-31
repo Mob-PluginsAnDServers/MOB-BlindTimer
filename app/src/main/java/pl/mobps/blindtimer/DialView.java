@@ -9,95 +9,82 @@ import android.view.View;
 import java.util.Random;
 
 /**
- * Tarcza stopera. Podczas liczenia zakrywa ją opaska z ikony aplikacji, a po zatrzymaniu zsuwa się i odsłania czas.
- * Ruch w trakcie liczenia jest celowo nieregularny (szum), żeby nie dało się z niego odliczać sekund.
+ * Wyświetlacz LED jak w timerach z TikToka: 00:00:00 (minuty, sekundy, setne) z segmentów w czarnej obudowie.
+ * Podczas liczenia zakrywa go opaska z ikony aplikacji. Jej ruch jest nieregularny, żeby nie dało się z niego odliczać sekund.
  */
-final class DialView extends View {
+class DialView extends View {
     static final int IDLE = 0, RUN = 1, STOP = 2, HIT = 3, SAFE = 4, OVER = 5;
-    int state = IDLE; String label = "GOTOWY", time = "0.00"; boolean animated = true, hidden;
-    int a1 = Ui.GREEN, a2 = Ui.CYAN, f1 = a1, f2 = a2; float colT = 1, entry = 1; long last, stateAt, revealAt = -9999, bandAt = -9999, labelAt; String prevLabel = "";
-    final Ui.Spring press = new Ui.Spring(0, 620, .62f), run = new Ui.Spring(0, 60, 1f), kick = new Ui.Spring(0, 300, .32f); float flash, band, bandFrom, shake; float[] ang = new float[3]; float seed = 3; final Random rnd = new Random();
-    float tiltX, tiltY, sx, sy; Runnable tap;
-    final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG), dig = Ui.text(Ui.display, 60, Ui.TXT, Paint.Align.LEFT), lab = Ui.text(Ui.bold, 12, Ui.TXT2, Paint.Align.LEFT), unit = Ui.text(Ui.medium, 13, Ui.TXT3, Paint.Align.CENTER);
+    int state = IDLE; String label = "GOTOWY", time = "00:00:00"; boolean animated = true, hidden;
+    int[] th = Ui.THEMES[0]; int a1 = th[0], a2 = th[0], f1 = a1, f2 = a2; float colT = 1, entry = 1; long last, stateAt, revealAt = -9999, bandAt = -9999, labelAt; String prevLabel = "";
+    final Ui.Spring kick = new Ui.Spring(0, 300, .32f); float flash, band, bandFrom, shake; float seed = 3; final Random rnd = new Random();
+    float tiltX, tiltY, sx, sy;
+    final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG), dig = Ui.text(Ui.display, 60, Ui.TXT, Paint.Align.LEFT);
     final Matrix mx = new Matrix(); final Path path = new Path(); final RectF rf = new RectF();
-    DialView(Context c) { super(c); dig.setFontFeatureSettings("tnum"); setClickable(true); setFocusable(true); }
+    DialView(Context c) { super(c); dig.setFontFeatureSettings("tnum"); }
 
-    float radius() { return Math.min(getWidth() / 2.36f, getHeight() / 2.42f); }
-    float cy() { return getHeight() / 2f + radius() * .09f; }
+    /** Połowa szerokości obudowy podzielona tak, by opaska obejmowała cały wyświetlacz. */
+    float radius() { return Math.min(getWidth() * .43f, (getHeight() - lab()) * 1.62f); }
+    float lab() { return Ui.dp(30); }
+    float half() { return radius() * .285f; }
+    float cy() { return lab() + (getHeight() - lab()) / 2f; }
+    float topEdge() { return cy() - half(); }
 
+    String fmt(long ms) { return MainActivity.led(ms); }
+    void colors(int st) { a1 = a2 = st == OVER ? 0xFFFF2B3F : th[0]; }
+    void theme(int i) { th = Ui.THEMES[i]; colors(state); f1 = a1; f2 = a2; invalidate(); }
     void show(int st, String lb, String tm, boolean hide) {
         long now = SystemClock.uptimeMillis(); f1 = Ui.mix(f1, a1, colT); f2 = Ui.mix(f2, a2, colT);
-        switch (st) { case RUN: a1 = Ui.CORAL; a2 = Ui.CORAL2; break; case STOP: a1 = Ui.AMBER; a2 = Ui.AMBER2; break; case OVER: a1 = Ui.CORAL; a2 = 0xFFFF1F5A; break; default: a1 = Ui.GREEN; a2 = Ui.CYAN; }
+        colors(st);
         colT = 0; if (!lb.equals(label)) { prevLabel = label; label = lb; labelAt = now; }
         boolean cover = st == RUN || hide; if (cover != hidden) { hidden = cover; bandAt = now; bandFrom = band; if (!cover) { revealAt = now + 120; flash = 1; } else seed = rnd.nextFloat() * 900; } else if (!tm.equals(time)) revealAt = now;
-        time = tm; run.to = st == RUN ? 1 : 0; state = st; stateAt = now; setContentDescription(label + (hidden ? ", czas ukryty" : ", " + time + " s")); invalidate();
+        time = tm; state = st; stateAt = now; setContentDescription(label + (hidden ? ", czas ukryty" : ", " + time)); invalidate();
     }
     void nudge() { shake = 1; invalidate(); }
-    public boolean onTouchEvent(MotionEvent e) {
-        float dx = e.getX() - getWidth() / 2f, dy = e.getY() - cy(), r = radius() * 1.05f;
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { if (dx * dx + dy * dy > r * r) return false; press.to = 1; performClick(); invalidate(); return true; }
-        if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) { press.to = 0; invalidate(); } return true;
-    }
-    public boolean performClick() { super.performClick(); if (tap != null) tap.run(); return true; }
-
     Shader sweep(float cx, float cy, float rot, int c1, int c2, float a) { SweepGradient s = new SweepGradient(cx, cy, new int[]{Ui.al(c1, a), Ui.al(c2, a), Ui.al(c1, a)}, null); mx.setRotate(rot, cx, cy); s.setLocalMatrix(mx); return s; }
     Paint fill(Shader s) { p.setShader(s); p.setStyle(Paint.Style.FILL); p.setColor(-1); p.setStrokeCap(Paint.Cap.BUTT); return p; }
     Paint stroke(Shader s, float w) { fill(s); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(w); return p; }
 
     protected void onDraw(Canvas c) {
         long now = SystemClock.uptimeMillis(); float dt = last == 0 ? .016f : Math.min(.05f, (now - last) / 1000f); last = now; float t = now / 1000f, since = (now - stateAt) / 1000f;
-        colT = Math.min(1, colT + dt / .45f); press.step(dt); run.step(dt); kick.step(dt); flash = Math.max(0, flash - dt * 1.7f); shake = Math.max(0, shake - dt * 2.2f); sx += (tiltX - sx) * Math.min(1, dt * 5); sy += (tiltY - sy) * Math.min(1, dt * 5);
+        colT = Math.min(1, colT + dt / .45f); kick.step(dt); flash = Math.max(0, flash - dt * 1.7f); shake = Math.max(0, shake - dt * 2.2f); sx += (tiltX - sx) * Math.min(1, dt * 5); sy += (tiltY - sy) * Math.min(1, dt * 5);
         float bt = Ui.cl((now - bandAt) / (hidden ? 520f : 430f)); band = hidden ? Ui.lerp(bandFrom, 1, Ui.ENTER.getInterpolation(bt)) : Ui.lerp(bandFrom, 0, bt);
-        int c1 = Ui.mix(f1, a1, colT), c2 = Ui.mix(f2, a2, colT); float R = radius(), cx = getWidth() / 2f, cy = cy(), e = Ui.ENTER.getInterpolation(Ui.cl(entry)); float rv = run.v;
-        c.save(); c.translate((float) Math.sin(shake * 34) * shake * Ui.dp(9), 0); float z = (1 - .018f * press.v + .02f * kick.v) * Ui.lerp(1.22f, 1, e); c.scale(z, z, cx, cy); float A = Ui.cl(entry * 1.6f);
-        float breathe = animated ? .5f + .5f * (float) Math.sin(t * 1.3f) : .5f; if (rv > .01f) breathe = Ui.lerp(breathe, animated ? Ui.noise(t * 1.4f, seed) : .5f, Ui.cl(rv));
-
-        // poświata pierścienia
-        float rr = R * .925f, go = R * 1.36f, ga = A * (.40f + .16f * breathe + .44f * flash) * Ui.lerp(1, .62f, Ui.cl(rv)); fill(new ComposeShader(sweep(cx, cy, -90, c1, c2, 1), new RadialGradient(cx, cy, go, new int[]{0, 0, Ui.al(-1, ga), Ui.al(-1, ga * .42f), Ui.al(-1, ga * .12f), 0}, new float[]{0, .60f, .70f, .78f, .88f, 1}, Shader.TileMode.CLAMP), PorterDuff.Mode.DST_IN)); c.drawCircle(cx, cy, go, p);
-        crown(c, cx, cy, R, c1, c2, A);
-        // cień i koperta
-        fill(new RadialGradient(cx, cy + R * .16f, R * 1.16f, new int[]{Ui.al(0xFF000000, .75f * A), Ui.al(0xFF000000, .6f * A), 0}, new float[]{0, .82f, 1}, Shader.TileMode.CLAMP)); c.drawCircle(cx, cy + R * .16f, R * 1.16f, p);
-        fill(new LinearGradient(cx - R * .4f, cy - R, cx + R * .4f, cy + R, new int[]{Ui.mix(0xFF2B374D, c1, .05f), 0xFF141B29, 0xFF070A11}, null, Shader.TileMode.CLAMP)); p.setAlpha((int) (255 * A)); c.drawCircle(cx, cy, R, p);
-        stroke(new LinearGradient(cx - R * .5f, cy - R, cx + R * .5f, cy + R, new int[]{Ui.al(-1, .5f * A), Ui.al(-1, .06f * A), Ui.al(c2, .30f * A)}, null, Shader.TileMode.CLAMP), Ui.dp(1.2f)); c.drawCircle(cx, cy, R - Ui.dp(.6f), p);
-        // kanał pierścienia i światło
-        stroke(null, R * .066f); p.setColor(Ui.al(0xFF04060A, A)); c.drawCircle(cx, cy, rr, p); rf.set(cx - rr, cy - rr, cx + rr, cy + rr);
-        float full = 1 - .93f * Ui.cl(rv), ring = Ui.ss(.1f, 1, entry); stroke(sweep(cx, cy, -90, c1, c2, A * full), R * .030f); p.setStrokeCap(Paint.Cap.ROUND); if (ring >= 1) c.drawCircle(cx, cy, rr, p); else c.drawArc(rf, -90, 359.9f * ring, false, p);
-        if (rv > .02f) for (int i = 0; i < 3; i++) {
-            if (animated) ang[i] += dt * (30 + 300 * (float) Math.pow(Ui.noise(t * (.55f + .13f * i), seed + i * 17), 2)) * (i == 1 ? -1 : 1); float len = 26 + 70 * Ui.noise(t * .6f, seed + i * 7 + 3), ar = Ui.cl(rv) * A;
-            int ac = i == 1 ? c2 : c1; float fr = len / 360f; SweepGradient sg = new SweepGradient(cx, cy, i == 1 ? new int[]{Ui.al(ac, .9f * ar), Ui.al(ac, 0), Ui.al(ac, 0)} : new int[]{Ui.al(ac, 0), Ui.al(ac, .9f * ar), Ui.al(ac, .9f * ar)}, new float[]{0, fr, 1}); mx.setRotate(ang[i], cx, cy); sg.setLocalMatrix(mx); stroke(sg, R * .030f); c.drawArc(rf, ang[i] + .2f, len - .4f, false, p);
-            float hd = (float) Math.toRadians(ang[i] + (i == 1 ? 0 : len)); fill(null); p.setColor(Ui.al(Ui.mix(i == 1 ? c2 : c1, -1, .55f), ar)); c.drawCircle(cx + (float) Math.cos(hd) * rr, cy + (float) Math.sin(hd) * rr, R * .021f, p);
-        }
-        // podziałka: spokojna fala w spoczynku, nieregularne iskrzenie podczas liczenia
-        for (int i = 0; i < 60; i++) {
-            boolean big = i % 5 == 0; float in = Ui.cl(entry * 2.4f - i * .02f), wave = animated ? (float) Math.pow(Math.max(0, Math.cos((i / 60f - t * .07f) * 2 * Math.PI)), 14) : 0, spark = Ui.noise(t * 2.6f, seed + i * 3.7f); spark = spark * spark * spark; float b = Ui.lerp((big ? .55f : .22f) + .55f * wave, (big ? .30f : .12f) + 1.1f * spark, Ui.cl(rv)) + flash * .5f;
-            double g = i / 60.0 * 2 * Math.PI; float s = (float) Math.sin(g), q = -(float) Math.cos(g), r0 = R * .83f, r1 = r0 - R * (big ? .075f : .038f) * in; stroke(null, Ui.dp(big ? 2.2f : 1.3f)); p.setStrokeCap(Paint.Cap.ROUND); p.setColor(Ui.al(Ui.mix(0xFFDCE8FF, Ui.mix(c1, c2, (1 + s) / 2), Ui.cl(.35f + wave + spark * rv)), b * in * A)); c.drawLine(cx + s * r0, cy + q * r0, cx + s * r1, cy + q * r1, p);
-        }
-        // szkło tarczy z paralaksą
-        float ri = R * .715f; fill(new RadialGradient(cx - R * .1f + sx * R * .05f, cy - ri * .75f + sy * R * .05f, ri * 1.9f, new int[]{Ui.mix(0xFF1A2438, c1, .07f + .12f * flash), 0xFF0B1019, 0xFF05070C}, new float[]{0, .55f, 1}, Shader.TileMode.CLAMP)); p.setAlpha((int) (255 * A)); c.drawCircle(cx, cy, ri, p);
-        stroke(new LinearGradient(cx, cy - ri, cx, cy + ri, new int[]{Ui.al(0xFF000000, .85f * A), Ui.al(-1, .02f * A), Ui.al(-1, .20f * A)}, null, Shader.TileMode.CLAMP), Ui.dp(1.5f)); c.drawCircle(cx, cy, ri, p);
-        if (flash > 0) { fill(new RadialGradient(cx, cy, ri, Ui.al(c1, .34f * flash * flash), Ui.al(c1, 0), Shader.TileMode.CLAMP)); c.drawCircle(cx, cy, ri, p); }
-        label(c, now, cx, cy - R * .40f, R, c1, A); digits(c, now, cx, cy, R, c1, A);
-        // odbicie światła
-        c.save(); path.reset(); path.addCircle(cx, cy, ri - Ui.dp(2), Path.Direction.CW); c.clipPath(path); path.reset(); path.addCircle(cx + sx * R * .06f, cy - ri * 1.34f + sy * R * .05f, ri * 1.25f, Path.Direction.CW); fill(new LinearGradient(0, cy - ri, 0, cy - ri * .1f, Ui.al(-1, .085f * A), Ui.al(-1, .008f * A), Shader.TileMode.CLAMP)); c.drawPath(path, p); c.restore();
+        int c1 = Ui.mix(f1, a1, colT), c2 = Ui.mix(f2, a2, colT); float R = radius(), cx = getWidth() / 2f, cy = cy(), e = Ui.ENTER.getInterpolation(Ui.cl(entry)); 
+        c.save(); c.translate((float) Math.sin(shake * 34) * shake * Ui.dp(9), (1 - e) * -Ui.dp(26)); float z = 1 + .012f * kick.v, A = Ui.cl(entry * 1.6f); c.scale(z, z, cx, cy); float hw = R * 1.0f, hh = half(), rd = R * .055f, br = animated ? .5f + .5f * (float) Math.sin(t * 1.3f) : .5f, lit = Ui.cl(1 - band * 1.6f);
+        status(c, now, cx, lab() * .42f, c1, A);
+        // światło cyfr na ścianie za wyświetlaczem
+        rf.set(cx - hw, cy - hh, cx + hw, cy + hh); c.save(); c.translate(cx, cy); c.scale(1, .42f); float go = hw * 1.32f, ga = A * (.13f + .20f * lit + .03f * br + .34f * flash); fill(new RadialGradient(0, 0, go, new int[]{Ui.al(c1, ga), Ui.al(c1, ga * .8f), Ui.al(c1, ga * .25f), Ui.al(c1, 0)}, new float[]{0, .55f, .80f, 1}, Shader.TileMode.CLAMP)); c.drawCircle(0, 0, go, p); c.restore();
+        // obudowa: czarny plastik, boczne zaślepki, uchwyt
+        for (int i = 4; i > 0; i--) { fill(null); p.setColor(Ui.al(0xFF000000, .16f * A)); float g = Ui.dp(3) * i; c.drawRoundRect(rf.left - g * .3f, rf.top + g * .6f, rf.right + g * .3f, rf.bottom + g * 1.5f, rd + g, rd + g, p); }
+        fill(new LinearGradient(0, rf.top - R * .05f, 0, rf.top, 0xFF3B434D, 0xFF15191E, Shader.TileMode.CLAMP)); p.setAlpha((int) (255 * A)); c.drawRoundRect(cx - R * .13f, rf.top - R * .038f, cx + R * .13f, rf.top + R * .05f, R * .02f, R * .02f, p);
+        fill(new LinearGradient(0, rf.top, 0, rf.bottom, new int[]{0xFF3C444F, 0xFF1D2228, 0xFF111418, 0xFF090B0E}, new float[]{0, .12f, .6f, 1}, Shader.TileMode.CLAMP)); p.setAlpha((int) (255 * A)); c.drawRoundRect(rf, rd, rd, p);
+        for (int i = -1; i < 2; i += 2) { float ex = cx + i * hw, ew = R * .062f; fill(new LinearGradient(ex, 0, ex - i * ew, 0, 0xFF0C0F13, 0xFF2A3038, Shader.TileMode.CLAMP)); p.setAlpha((int) (200 * A)); c.save(); path.reset(); path.addRoundRect(rf, rd, rd, Path.Direction.CW); c.clipPath(path); c.drawRect(Math.min(ex, ex - i * ew), rf.top, Math.max(ex, ex - i * ew), rf.bottom, p); fill(null); p.setColor(Ui.al(0xFF000000, .75f * A)); c.drawRect(ex - i * ew - Ui.dp(.7f), rf.top, ex - i * ew + Ui.dp(.7f), rf.bottom, p); c.restore(); }
+        stroke(new LinearGradient(0, rf.top, 0, rf.bottom, new int[]{Ui.al(-1, .55f * A), Ui.al(-1, .05f * A), Ui.al(c1, .28f * A)}, null, Shader.TileMode.CLAMP), Ui.dp(1.1f)); c.drawRoundRect(rf, rd, rd, p);
+        // szyba i cyfry
+        float gx = hw - R * .085f, gy = hh - R * .042f; RectF g = new RectF(cx - gx, cy - gy, cx + gx, cy + gy); fill(new LinearGradient(0, g.top, 0, g.bottom, Ui.mix(0xFF000000, c1, .045f + .05f * lit), 0xFF010302, Shader.TileMode.CLAMP)); p.setAlpha((int) (255 * A)); c.drawRoundRect(g, R * .02f, R * .02f, p); c.save(); path.reset(); path.addRoundRect(g, R * .02f, R * .02f, Path.Direction.CW); c.clipPath(path);
+        if (flash > 0) { fill(new RadialGradient(cx, cy, gx, Ui.al(c1, .30f * flash * flash), Ui.al(c1, 0), Shader.TileMode.CLAMP)); c.drawRect(g, p); } leds(c, now, cx, cy, gx * 2, gy * 2, c1, A, lit);
+        path.reset(); path.moveTo(g.left, g.top); path.lineTo(g.right, g.top); path.lineTo(g.right, g.top + gy * .42f); path.lineTo(g.left, g.top + gy * .95f); path.close(); fill(new LinearGradient(0, g.top, 0, g.top + gy, Ui.al(-1, .10f * A), Ui.al(-1, .015f * A), Shader.TileMode.CLAMP)); c.drawPath(path, p); c.restore();
         if (band > .001f && bt < 1 || band > .5f) blindfold(c, t, cx, cy, R, bt, c1, A);
-        c.restore(); if (animated || entry < 1 || since < 2 || colT < 1 || bt < 1 || flash > 0 || press.v > .001f || shake > 0) postInvalidateOnAnimation(); else last = 0;
+        c.restore(); if (animated || entry < 1 || since < 2 || shake > 0 || colT < 1 || bt < 1 || flash > 0) postInvalidateOnAnimation(); else last = 0;
     }
-    void crown(Canvas c, float cx, float cy, float R, int c1, int c2, float A) {
-        float d = R * .045f * Ui.cl(press.v);
-        for (int i = 0; i < 2; i++) { c.save(); if (i == 1) c.rotate(41, cx, cy); float w = R * (i == 0 ? .115f : .07f), y = cy - R * (i == 0 ? 1.165f : 1.10f) + (i == 0 ? d : 0);
-            fill(new LinearGradient(cx - w, 0, cx + w, 0, new int[]{0xFF0C111B, 0xFF4A5A78, 0xFF1A2232}, null, Shader.TileMode.CLAMP)); p.setAlpha((int) (255 * A)); c.drawRect(cx - w * .62f, y, cx + w * .62f, cy - R * .97f, p);
-            rf.set(cx - w, y - R * (i == 0 ? .075f : .035f), cx + w, y + R * (i == 0 ? .055f : .045f)); fill(new LinearGradient(0, rf.top, 0, rf.bottom, new int[]{Ui.mix(c1, -1, .45f), Ui.mix(c1, c2, .5f), Ui.mix(c2, 0xFF000000, .55f)}, null, Shader.TileMode.CLAMP)); p.setAlpha((int) (255 * A * (i == 0 ? 1 : .8f))); c.drawRoundRect(rf, R * .035f, R * .035f, p); c.restore(); }
+    static final int[] SEG = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+    /** Cyfry siedmiosegmentowe z widocznymi zgaszonymi segmentami. Przy odsłonięciu szybko przeskakują i zatrzymują się po kolei. */
+    void leds(Canvas c, long now, float cx, float cy, float w, float h, int col, float A, float lit) {
+        String s = time; float H = Math.min(h * .80f, w * .186f), W = H * .56f, th = H * .158f, gap = H * .175f, cw = H * .24f, total = 6 * W + 3 * gap + 2 * (cw + gap * 2 - gap * .0f); float x = cx - total / 2, age = (now - revealAt) / 1000f; int di = 0; c.save(); c.translate(cx, cy); c.skew(-.09f, 0); c.translate(-cx, -cy);
+        for (int i = 0; i < 8; i++) {
+            boolean colon = i == 2 || i == 5; if (colon) { x += gap * .10f; for (int j = -1; j < 2; j += 2) { RectF q = new RectF(x + cw / 2 - th * .62f, cy + j * H * .21f - th * .62f, x + cw / 2 + th * .62f, cy + j * H * .21f + th * .62f); if (lit > 0) { for (int k = 8; k > 0; k--) { float g = th * .17f * k; fill(null); p.setColor(Ui.al(col, .032f * lit * A)); c.drawRoundRect(q.left - g, q.top - g, q.right + g, q.bottom + g, g, g, p); } } fill(null); p.setColor(Ui.mix(Ui.al(col, .07f * A), Ui.al(Ui.mix(col, -1, .5f), A), lit)); c.drawRoundRect(q, th * .2f, th * .2f, p); } x += cw + gap * .9f; continue; }
+            char ch = i < s.length() ? s.charAt(i) : '0'; boolean roll = age >= 0 && age < .22f + di * .075f; int v = roll ? (int) (Ui.noise(now / 26f, di * 5 + 1) * 9.99f) : ch - '0'; float on = lit * (age < 0 ? 0 : 1); seg(c, x, cy - H / 2, W, H, th, SEG[Math.max(0, Math.min(9, v))], col, A, on); x += W + gap; di++;
+        }
+        c.restore();
     }
-    void label(Canvas c, long now, float cx, float y, float R, int col, float A) {
-        float k = Ui.out((now - labelAt) / 420f); lab.setTextSize(R * .088f); if (k < 1 && prevLabel.length() > 0) tracked(c, prevLabel, cx, y - k * R * .10f, Ui.al(Ui.TXT2, (1 - k) * A), R); boolean hot = state == HIT || state == SAFE || state == OVER || state == RUN; tracked(c, label, cx, y + (1 - k) * R * .10f, Ui.al(hot ? Ui.mix(col, -1, .15f) : Ui.TXT2, k * A), R);
+    void seg(Canvas c, float x, float y, float W, float H, float t, int mask, int col, float A, float on) {
+        float g = t * .10f, h2 = H / 2; float[][] q = {{x + t / 2, y + t / 2, x + W - t / 2, y + t / 2}, {x + W - t / 2, y + t / 2, x + W - t / 2, y + h2}, {x + W - t / 2, y + h2, x + W - t / 2, y + H - t / 2}, {x + t / 2, y + H - t / 2, x + W - t / 2, y + H - t / 2}, {x + t / 2, y + h2, x + t / 2, y + H - t / 2}, {x + t / 2, y + t / 2, x + t / 2, y + h2}, {x + t / 2, y + h2, x + W - t / 2, y + h2}};
+        for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 7; i++) { boolean l = (mask >> i & 1) == 1 && on > 0; float[] a = q[i]; boolean ho = a[1] == a[3]; float o = g + t * .02f, x0 = a[0] + (ho ? o : 0), y0 = a[1] + (ho ? 0 : o), x1 = a[2] - (ho ? o : 0), y1 = a[3] - (ho ? 0 : o);
+            if (pass == 0) { if (l) { p.setShader(null); p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); for (int k = 9; k > 0; k--) { p.setStrokeWidth(t * (.8f + .30f * k)); p.setColor(Ui.al(col, .030f * on * A * (1.25f - k / 12f))); c.drawLine(x0, y0, x1, y1, p); } } continue; }
+            path.reset(); float b = t / 2; if (ho) { path.moveTo(x0, y0); path.lineTo(x0 + b, y0 - b); path.lineTo(x1 - b, y0 - b); path.lineTo(x1, y0); path.lineTo(x1 - b, y0 + b); path.lineTo(x0 + b, y0 + b); } else { path.moveTo(x0, y0); path.lineTo(x0 + b, y0 + b); path.lineTo(x0 + b, y1 - b); path.lineTo(x0, y1); path.lineTo(x0 - b, y1 - b); path.lineTo(x0 - b, y0 + b); } path.close();
+            fill(null); p.setColor(Ui.al(col, .065f * A)); c.drawPath(path, p); if (l) { p.setColor(Ui.al(Ui.mix(col, -1, .16f), on * A)); c.drawPath(path, p); p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeWidth(t * .34f); p.setColor(Ui.al(Ui.mix(col, -1, .72f), on * A * .9f)); float s = b * .9f; if (ho) c.drawLine(x0 + s, y0, x1 - s, y0, p); else c.drawLine(x0, y0 + s, x0, y1 - s, p); } }
     }
-    void tracked(Canvas c, String s, float cx, float y, int col, float R) { lab.setLetterSpacing(.16f); float w = lab.measureText(s), max = R * 1.08f; if (w > max) { lab.setTextSize(lab.getTextSize() * max / w); w = max; } lab.setColor(col); c.drawText(s, cx - w / 2 + lab.getTextSize() * .08f, Ui.cap(lab, y), lab); lab.setTextSize(R * .088f); }
-    void digits(Canvas c, long now, float cx, float cy, float R, int col, float A) {
-        if (band > .97f) return; String s = time; dig.setTextSize(R * .50f); float w = dig.measureText(s), max = R * 1.16f; if (w > max) { dig.setTextSize(dig.getTextSize() * max / w); w = max; } float x = cx - w / 2, base = Ui.cap(dig, cy + R * .015f), age = (now - revealAt) / 1000f; int main = state == HIT || state == OVER ? Ui.mix(col, -1, .25f) : Ui.TXT;
-        for (int i = 0; i < s.length(); i++) {
-            String ch = s.substring(i, i + 1); float cw = dig.measureText(ch), k = age > 5 ? 1 : Ui.out((age - i * .045f) / .55f); boolean roll = Character.isDigit(ch.charAt(0)) && age < .16f + i * .07f && age >= 0; String d = roll ? String.valueOf((int) (Ui.noise(now / 28f, i * 5) * 9.99f)) : ch;
-            int cc = roll ? Ui.mix(col, -1, .2f) : i > s.indexOf('.') && s.indexOf('.') >= 0 ? Ui.mix(main, col, state == IDLE ? .0f : .35f) : main; dig.setColor(Ui.al(cc, k * A * Ui.cl(1 - band * 1.4f) * (state == IDLE ? .95f : 1))); c.drawText(d, x, base + (1 - k) * R * .13f, dig); x += cw; }
-        unit.setTextSize(R * .092f); unit.setColor(Ui.al(Ui.TXT3, A * Ui.cl(1 - band * 2) * Ui.cl(age * 3))); c.drawText(s.indexOf(':') >= 0 ? "minuty : sekundy" : "sekundy", cx, Ui.cap(unit, cy + R * .37f), unit);
+    void status(Canvas c, long now, float cx, float y, int col, float A) {
+        float k = Ui.out((now - labelAt) / 420f); boolean hot = state != IDLE && state != STOP; for (int i = 0; i < 2; i++) { String s = i == 0 ? prevLabel : label; float a = (i == 0 ? 1 - Ui.cl(k * 1.6f) : k) * A; if (a <= 0 || s.length() == 0) continue; Paint q = Ui.text(Ui.bold, 15, 0, Paint.Align.LEFT); q.setLetterSpacing(.18f); float w = q.measureText(s), yy = y + (i == 0 ? -k : 1 - k) * Ui.dp(12), x = cx - w / 2 + Ui.dp(9); q.setColor(Ui.al(hot ? Ui.mix(col, -1, .25f) : Ui.TXT, a)); c.drawText(s, x, Ui.cap(q, yy), q); fill(null); float dx = x - Ui.dp(14); int dc = state == RUN ? Ui.CORAL : col; for (int j = 3; j > 0; j--) { p.setColor(Ui.al(dc, .13f * a)); c.drawCircle(dx, yy, Ui.dp(3.5f + 2.6f * j), p); } p.setColor(Ui.al(Ui.mix(dc, -1, .3f), a)); c.drawCircle(dx, yy, Ui.dp(3.5f), p); }
     }
     /** Opaska jak na ikonie: materiał z fałdami, niebieskim światłem na krawędzi, węzłem i końcami poruszanymi wiatrem. */
     void blindfold(Canvas c, float t, float cx, float cy, float R, float bt, int col, float A) {
