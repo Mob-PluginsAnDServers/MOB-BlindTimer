@@ -1,0 +1,53 @@
+OK   film gra
+OK   ekran ladowania znika
+OK   intro usuniete
+OK   dzwieki wczytane
+INFO klik: False
+OK   spacja startuje, czas ukryty
+OK   przycisk wcisniety
+OK   przycisk puszczony
+OK   spacja zatrzymuje 1311
+OK   proba zapisana
+OK   R resetuje
+OK   szybki cel 5 s
+OK   rekord -100
+OK   po DALEJ bez zapisu
+OK   trafienie -> animacja
+OK   klawisz zamyka animacje
+OK   safe: czas ukryty i nie zapisany
+OK   safe: bez animacji pi
+OK   safe: przekroczono
+OK   KONIEC blokuje dalej
+OK   pojedynek otwarty
+OK   dwa klawisze naraz
+OK   czeka na drugiego
+OK   punkt 1
+OK   stopery w 1 na 1
+OK   kolejna runda
+OK   punkt 2
+OK   kolejna runda
+OK   punkt 3
+OK   kolejna runda
+OK   punkt 4
+OK   kolejna runda
+OK   punkt 5
+OK   koniec meczu
+OK   Esc zamyka pojedynek
+OK   bind F8
+OK   zajety przycisk odrzucony
+OK   klawisz gracza 2
+OK   zapis ustawien
+OK   ustawienia zamkniete
+OK   Esc w trybie nagrywania otwiera ustawienia
+OK   przytrzymanie otwiera ustawienia
+OK   pelny ekran 1920x1080
+INFO klatki/s: 29.9894187334236 slow=True
+OK   powrot z pelnego ekranu
+OK   czyszczenie wynikow
+INFO rysowanie DialView ms: 0.41
+INFO rysowanie DomeView ms: 0.17
+INFO rysowanie InfoCard ms: 0.07
+INFO rysowanie Backdrop ms: 0.05
+INFO rysowanie DeckButton ms: 0.02
+OK   KONIEC TESTU
+wydanie dziala: True
